@@ -31,7 +31,9 @@ built by ``scripts/build_fr3_*_mjcf.py``; one per side, or one for both sides fo
 
 Geometry (the palm frame, the seat, the fingertips) is measured on the compiled models with MuJoCo.
 
-Run from the repository root:  python scripts/build_tianji_hand_mjcf.py [hand ...]   (default: all)
+Run from the repository root:  python scripts/build_tianji_hand_mjcf.py [hand ...]
+Wuji 2 (``wuji2``), Shadow without its index fingers (``shadow4f``), and
+Unitree Dex3-1 (``dex3``) are opt-in; building without arguments keeps the legacy set.
 """
 
 from __future__ import annotations
@@ -58,6 +60,10 @@ SOURCES = {
     "robotiq": {s: "franka_fr3_robotiq_2f85/fr3_robotiq_2f85.xml" for s in SIDES},
     "hand": {s: "franka_fr3_hand/fr3_hand.xml" for s in SIDES},
 }
+DEFAULT_SOURCES = tuple(SOURCES)
+SOURCES["shadow4f"] = SOURCES["shadow"]
+SOURCES["wuji2"] = {s: f"franka_fr3_wuji2/fr3_wuji2_{s}.xml" for s in SIDES}
+SOURCES["dex3"] = {s: f"franka_fr3_dex3/fr3_dex3_{s}.xml" for s in SIDES}
 #: Grippers without a ``palm`` body: ``(frame body, approach axis in it, (left finger body, right finger body))``.
 ADD_PALM = {
     "hand": ("hand", (0.0, 0.0, 1.0), ("left_finger", "right_finger")),
@@ -296,6 +302,15 @@ def build(hand: str) -> pathlib.Path:
         T_l7_palm = np.eye(4)
         T_l7_palm[:3, :3] = R_palm
         T_l7_palm[:3, 3] = AXIS * (face - seat)
+        hand_home[side] = _hand_home(src)
+        if hand == "shadow4f":
+            # Keep Shadow's mount exactly; remove the index only after measuring the original hand.
+            names = [j.get("name") for r in roots for j in r.iter("joint")]
+            palm = next(b for r in roots for b in r.iter("body") if b.get("name") == "hand_palm")
+            ff = palm.find("body[@name='ff_knuckle']")
+            removed = {j.get("name") for j in ff.iter("joint")}
+            palm.remove(ff)
+            hand_home[side] = [q for j, q in zip(names, hand_home[side], strict=True) if j not in removed]
         # The hand's pieces, prefixed.
         defaults = ET.Element("default", {"class": "src"})
         for c in src.find("default"):
@@ -350,7 +365,6 @@ def build(hand: str) -> pathlib.Path:
         for r in roots:
             for arm_link in (f"Link7_{L}", f"Link6_{L}"):
                 ET.SubElement(con, "exclude", body1=arm_link, body2=p + r.get("name"))
-        hand_home[side] = _hand_home(src)
     # Keep the element order MuJoCo expects (equality after actuators is fine; keyframe last).
     qpos = arm_home["left"] + hand_home["left"] + arm_home["right"] + hand_home["right"]
     ET.SubElement(ET.SubElement(tianji, "keyframe"), "key", name="home", qpos=" ".join(qpos))
@@ -367,5 +381,5 @@ def build(hand: str) -> pathlib.Path:
 
 
 if __name__ == "__main__":
-    for h in sys.argv[1:] or SOURCES:
+    for h in sys.argv[1:] or DEFAULT_SOURCES:
         build(h)

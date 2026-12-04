@@ -13,7 +13,12 @@ Default ``"combined"`` controller:
   - ``"arm"``:  ``eef_pose`` (IK) on the hand's ``palm`` frame (+x out of the palm, +z along the fingers).
   - ``"hand"``: ``joint_position``, the 22 joints (:data:`HAND_JOINT_NAMES`), the model's position gains.
 
-MJCF sources: mujoco_menagerie ``franka_fr3`` and ``sharpa_wave`` (both Apache 2.0).
+Visual fidelity: ``visual_fidelity="high"`` draws the hand with Sharpa's textured high-fidelity meshes (the variant
+``scripts/build_sharpa_hifi_mjcf.py`` builds). Physics always uses the standard model: links, joints, collision geoms
+and mass properties are the same in both, so only what cameras see differs.
+
+MJCF sources: mujoco_menagerie ``franka_fr3`` and ``sharpa_wave`` (both Apache 2.0); the high-fidelity visuals are from
+sharpa-robotics/sharpa-urdf-usd-xml (Apache 2.0).
 """
 
 import torch
@@ -36,6 +41,30 @@ from unienv_genesis_collection.robots.hands.sharpa import (  # the hand's descri
     HAND_SUB_CONTROLLER,
 )
 ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
+#: How a Sharpa hand is drawn: ``"low"``, the simplified model's meshes, or ``"high"``, Sharpa's textured meshes.
+VISUAL_FIDELITIES = ("low", "high")
+
+
+def sharpa_description_file(directory: str, stem: str, visual_fidelity: str = "low") -> str:
+    """The MJCF ``robots/<directory>/<stem>.xml`` of a model that carries a Sharpa hand, at a visual fidelity.
+
+    ``"high"`` is the variant ``scripts/build_sharpa_hifi_mjcf.py`` writes beside it (``<stem>_hifi.xml``): the same
+    links, joints, collision geoms and mass properties, drawn with Sharpa's textured high-fidelity meshes. It is built
+    locally, not downloaded.
+    """
+    if visual_fidelity not in VISUAL_FIDELITIES:
+        raise ValueError(f"visual_fidelity must be one of {VISUAL_FIDELITIES}, got {visual_fidelity!r}")
+    if visual_fidelity == "low":
+        return str(get_asset_path("robots", directory, f"{stem}.xml"))
+    try:
+        return str(get_asset_path("robots", directory, f"{stem}_hifi.xml", download=False))
+    except FileNotFoundError as e:
+        raise FileNotFoundError(
+            f"{e} The high-fidelity Sharpa visuals are built locally: run "
+            "`python scripts/build_sharpa_hifi_mjcf.py --source <checkout of sharpa-robotics/sharpa-urdf-usd-xml>`."
+        ) from None
+
+
 HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
 
 _DEFAULT_SUB_CONTROLLERS = {
@@ -59,6 +88,8 @@ class FrankaFR3WithSharpa(RobotDescriptionNode):
         pos: Base position (x, y, z)
         quat: Base orientation quaternion (w, x, y, z)
         controller_type: Controller mode. Defaults to ``"combined"``.
+        visual_fidelity: ``"low"`` (default) or ``"high"``: how the hand is drawn (see the module docstring). The
+            physics is the same in both.
         **controller_kwargs: Forwarded to the controller; ``sub_controllers=...`` overrides the defaults.
     """
 
@@ -72,6 +103,8 @@ class FrankaFR3WithSharpa(RobotDescriptionNode):
         pos: tuple = None,
         quat: tuple = None,
         controller_type: CONTROL_MODE_T = "combined",
+        *,
+        visual_fidelity: str = "low",
         **controller_kwargs,
     ):
         if side not in ("left", "right"):
@@ -79,9 +112,10 @@ class FrankaFR3WithSharpa(RobotDescriptionNode):
         if controller_type == "combined" and "sub_controllers" not in controller_kwargs:
             controller_kwargs["sub_controllers"] = _DEFAULT_SUB_CONTROLLERS
         self.side = side
+        self.visual_fidelity = visual_fidelity
         super().__init__(
             world=world,
-            description_file=str(get_asset_path("robots", "franka_fr3_sharpa", f"fr3_sharpa_{side}.xml")),
+            description_file=sharpa_description_file("franka_fr3_sharpa", f"fr3_sharpa_{side}", visual_fidelity),
             name=name,
             keyframes=self.keyframes,
             fix_root=True,

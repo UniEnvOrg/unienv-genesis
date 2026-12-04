@@ -33,8 +33,11 @@ from unienv_genesis_collection.robots.grasp_utils import make_is_grasping
 #: hand -> (FR3 module whose hand / gripper controller it takes, the attribute naming its finger pad links)
 HANDS = {
     "sharpa": ("franka_fr3_sharpa", "FINGER_PAD_LINK_NAMES"),
+    "wuji2": ("franka_fr3_wuji2", "FINGER_PAD_LINK_NAMES"),
+    "dex3": ("franka_fr3_dex3", "FINGER_PAD_LINK_NAMES"),
     "leap": ("franka_fr3_leap", "FINGER_PAD_LINK_NAMES"),
     "shadow": ("franka_fr3_shadow", "FINGER_PAD_LINK_NAMES"),
+    "shadow4f": ("franka_fr3_shadow", "FINGER_PAD_LINK_NAMES"),
     "leap_v1": ("franka_fr3_leap_v1", "FINGER_PAD_LINK_NAMES"),
     "aero": ("franka_fr3_aero", "FINGER_PAD_LINK_NAMES"),
     "umi": ("franka_fr3_umi", "GRIPPER_PAD_LINK_NAMES"),
@@ -46,7 +49,15 @@ SIDES = {"left": "L", "right": "R"}
 _FRANKA_HAND_JOINTS = ("finger_joint1", "finger_joint2")
 
 
-def model_path(hand: str) -> str:
+def model_path(hand: str, visual_fidelity: str = "low") -> str:
+    """The Tianji model with ``hand``. ``visual_fidelity="high"`` (the Sharpa hand only): the variant drawn with
+    Sharpa's textured high-fidelity meshes; its physics is the standard model's (``scripts/build_sharpa_hifi_mjcf.py``)."""
+    if visual_fidelity != "low":
+        if hand != "sharpa":
+            raise ValueError(f"only the Sharpa hand has high-fidelity visuals, not {hand!r}")
+        from unienv_genesis_collection.robots.franka_fr3_sharpa import sharpa_description_file
+
+        return sharpa_description_file("tianji_marvin_sharpa", "tianji_sharpa", visual_fidelity)
     return str(get_asset_path("robots", f"tianji_marvin_{hand}", f"tianji_{hand}.xml"))
 
 
@@ -59,8 +70,16 @@ def hand_controller(hand: str, side: str) -> dict:
     if "joint_indexes" in cfg:
         cfg.pop("joint_indexes")
         cfg["joint_names"] = list(_FRANKA_HAND_JOINTS)
+    pads = getattr(mod, pads_attr)
+    if hand == "shadow4f":
+        # Slice the Shadow controller in its original order so the retained joints keep their gains.
+        names = cfg["joint_names"]
+        keep = [i for i, j in enumerate(names) if not j.startswith("ff_")]
+        for key in ("joint_names", "Kp", "Kd"):
+            cfg[key] = [cfg[key][i] for i in keep]
+        pads = tuple(p for p in pads if not p.startswith("ff_"))
     cfg["joint_names"] = [f"{side}_{j}" for j in cfg["joint_names"]]
-    cfg["is_grasping_fn"] = make_is_grasping([f"{side}_{p}" for p in getattr(mod, pads_attr)])
+    cfg["is_grasping_fn"] = make_is_grasping([f"{side}_{p}" for p in pads])
     if "eef_tip_offset" in cfg:  # the arm targets the palm frame, which is already the grasp centre
         cfg["eef_tip_offset"] = [0.0, 0.0, 0.0]
     return cfg
@@ -98,6 +117,9 @@ class TianjiMarvinWithHand(RobotDescriptionNode):
         pos: Base position (x, y, z)
         quat: Base orientation quaternion (w, x, y, z)
         controller_type: Controller mode. Defaults to ``"combined"``.
+        description_file: Optional MJCF variant with the same named links and joints (e.g. closed IPC collision meshes).
+        visual_fidelity: ``"low"`` (default) or, for the Sharpa hand, ``"high"``: draw the hands with Sharpa's textured
+            high-fidelity meshes. The physics is the same in both. Ignored when ``description_file`` is given.
         **controller_kwargs: Forwarded to the controller; ``sub_controllers=...`` overrides the defaults.
     """
 
@@ -109,6 +131,9 @@ class TianjiMarvinWithHand(RobotDescriptionNode):
         pos: tuple = None,
         quat: tuple = None,
         controller_type: CONTROL_MODE_T = "combined",
+        *,
+        description_file: str | None = None,
+        visual_fidelity: str = "low",
         **controller_kwargs,
     ):
         if hand not in HANDS:
@@ -119,7 +144,7 @@ class TianjiMarvinWithHand(RobotDescriptionNode):
         self.keyframes = {"reset": _keyframe(hand)}
         super().__init__(
             world=world,
-            description_file=model_path(hand),
+            description_file=model_path(hand, visual_fidelity) if description_file is None else description_file,
             name=name,
             keyframes=self.keyframes,
             fix_root=True,
