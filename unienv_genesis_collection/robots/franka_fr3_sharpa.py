@@ -11,7 +11,7 @@ DOF summary (qpos order):
 
 Default ``"combined"`` controller:
   - ``"arm"``:  ``eef_pose`` (IK) on the hand's ``palm`` frame (+x out of the palm, +z along the fingers).
-  - ``"hand"``: ``joint_position``, the 22 joints (:data:`HAND_JOINT_NAMES`), the model's position gains.
+  - ``"hand"``: ``joint_position``, the 22 joints (:data:`~unienv_genesis_collection.robots.hands.sharpa.HAND_JOINT_NAMES`), the model's position gains.
 
 Visual fidelity: ``visual_fidelity="high"`` draws the hand with Sharpa's textured high-fidelity meshes (the variant
 ``eef/sharpa_hifi_<side>.xml`` that ``scripts/build_sharpa_hifi_mjcf.py`` builds locally). Physics always uses the
@@ -22,36 +22,8 @@ MJCF sources: mujoco_menagerie ``franka_fr3`` and ``sharpa_wave`` (both Apache 2
 sharpa-robotics/sharpa-urdf-usd-xml (Apache 2.0).
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
-from unienv_genesis.options.attach_option import LinkAttachment
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
-from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
-from unienv_genesis_collection.robots.hands.sharpa import (  # the hand's description, kept importable from here
-    _FINGER_JOINTS,
-    HAND_JOINT_NAMES,
-    PALM_LINK_NAME,
-    FINGER_PAD_LINK_NAMES,
-    _KP,
-    HAND_KP,
-    HAND_KD,
-    HAND_HOME_JOINT_POSITIONS,
-    HAND_SUB_CONTROLLER,
-)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-#: How a Sharpa hand is drawn: ``"low"``, the simplified model's meshes, or ``"high"``, Sharpa's textured meshes.
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
-
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        "target_link": LinkAttachment(link_name=PALM_LINK_NAME),
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "hand": HAND_SUB_CONTROLLER,
-}
 
 
 class FrankaFR3WithSharpa(FrankaFR3Assembly):

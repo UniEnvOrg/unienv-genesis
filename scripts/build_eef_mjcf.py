@@ -35,7 +35,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from _fr3_eef_mjcf import FLANGE, ROBOTS, T_of, _write, fmt, quat_from_matrix
+from _fr3_eef_mjcf import FLANGE, ROBOTS, T_of, _write, write_mount_pose
 
 #: merged model (under ``assets/robots``) -> end effector model name (``eef/<name>.xml``).
 MODELS = {
@@ -303,8 +303,7 @@ def extract(merged_rel: str, name: str, wrist: str = "fr3_link7", frame: np.ndar
 
     custom = ET.SubElement(out, "custom")
     custom.append(ET.Comment(" The root body's pose on the flange (+z out of the flange). "))
-    ET.SubElement(custom, "numeric", name="mount_pos", data=fmt(mount[:3, 3]))
-    ET.SubElement(custom, "numeric", name="mount_quat", data=fmt(quat_from_matrix(mount[:3, :3])))
+    write_mount_pose(custom, mount)
     if strip:
         _strip_prefix(out, strip)
     return _write(out, eef_dir / f"{name}.xml")

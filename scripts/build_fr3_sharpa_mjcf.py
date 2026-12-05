@@ -24,14 +24,12 @@ import copy
 import pathlib
 import xml.etree.ElementTree as ET
 
-from _fr3_eef_mjcf import emit
+from _fr3_eef_mjcf import ADAPTER, FLANGE_Z, emit
 
 import numpy as np
 
 ROBOTS = pathlib.Path(__file__).resolve().parents[1] / "unienv_genesis_collection" / "assets" / "robots"
 
-FLANGE_Z = 0.107
-ADAPTER = 0.005
 #: The mount point on the hand: the middle of the palm's back face, in the hand's root frame.
 PALM_BACK = np.array([-0.025, 0.0, 0.05])
 FR3_HOME = "0 0 0 -1.57079 0 1.57079 -0.7853"

@@ -76,27 +76,25 @@ ARM_HOME = {
 WUJI_JOINT_NAMES = [f"finger{f}_joint{j}" for f in range(1, 6) for j in range(1, 5)]
 #: Contact-capable Wuji links: ``link1`` has no collision geoms, and the fingertip meshes are geoms of ``link4``.
 WUJI_PAD_LINK_NAMES = tuple(f"finger{f}_link{k}" for f in range(1, 6) for k in (2, 3, 4))
-#: hand -> (the FR3 module whose hand / gripper controller it takes, the attribute naming its pad links); ``"wuji"``
-#: is the Tianji's own hand.
+#: hand -> its module in ``robots.hands`` (its description and sub-controller); ``"wuji"`` is the Tianji's own hand,
+#: ``"shadow4f"`` the Shadow hand without its index finger.
 HANDS = {
     "wuji": None,
-    "sharpa": ("franka_fr3_sharpa", "FINGER_PAD_LINK_NAMES"),
-    "wuji2": ("franka_fr3_wuji2", "FINGER_PAD_LINK_NAMES"),
-    "dex3": ("franka_fr3_dex3", "FINGER_PAD_LINK_NAMES"),
-    "leap": ("franka_fr3_leap", "FINGER_PAD_LINK_NAMES"),
-    "shadow": ("franka_fr3_shadow", "FINGER_PAD_LINK_NAMES"),
-    "shadow4f": ("franka_fr3_shadow", "FINGER_PAD_LINK_NAMES"),
-    "leap_v1": ("franka_fr3_leap_v1", "FINGER_PAD_LINK_NAMES"),
-    "aero": ("franka_fr3_aero", "FINGER_PAD_LINK_NAMES"),
-    "umi": ("franka_fr3_umi", "GRIPPER_PAD_LINK_NAMES"),
-    "robotiq": ("franka_fr3_robotiq_2f85", "GRIPPER_PAD_LINK_NAMES"),
-    "hand": ("franka_fr3_hand", "FINGER_PAD_LINK_NAMES"),
+    "sharpa": "sharpa",
+    "wuji2": "wuji2",
+    "dex3": "dex3",
+    "leap": "leap",
+    "shadow": "shadow",
+    "shadow4f": "shadow",
+    "leap_v1": "leap_v1",
+    "aero": "aero",
+    "umi": "umi",
+    "robotiq": "robotiq_2f85",
+    "hand": "franka_hand",
 }
 #: Model variants: Sharpa drawn with its textured high-fidelity meshes (``"hifi"``, the same physics; built locally
 #: by ``scripts/build_sharpa_hifi_mjcf.py``), Wuji 2 with closed collision hulls for IPC (``"fold"``).
 VARIANTS = {"sharpa": ("hifi",), "wuji2": ("fold",)}
-#: The Franka Hand's gripper controller names its joints by index (in its FR3 model); here by name.
-_FRANKA_HAND_JOINTS = ("finger_joint1", "finger_joint2")
 
 
 def _model(name: str) -> str:
@@ -139,29 +137,23 @@ def arm_parts() -> Dict[str, RobotPart]:
 
 
 def hand_sub_controller(hand: str) -> Dict[str, Any]:
-    """The hand's sub-controller on the Tianji: its FR3 description's, with the arm targeting the palm frame."""
+    """The hand's sub-controller on the Tianji: its ``robots.hands`` description's, with the arm targeting the palm
+    frame."""
     if hand == "wuji":
         return {
             "controller_type": "joint_position",
             "joint_names": list(WUJI_JOINT_NAMES),
             "is_grasping_fn": make_is_grasping(WUJI_PAD_LINK_NAMES),
         }
-    module, pads_attr = HANDS[hand]
-    mod = importlib.import_module(f"unienv_genesis_collection.robots.{module}")
-    sub = mod._DEFAULT_SUB_CONTROLLERS
-    cfg = copy.copy(sub["hand"] if "hand" in sub else sub["gripper"])
-    if "joint_indexes" in cfg:
-        cfg.pop("joint_indexes")
-        cfg["joint_names"] = list(_FRANKA_HAND_JOINTS)
-    pads = getattr(mod, pads_attr)
+    mod = importlib.import_module(f"unienv_genesis_collection.robots.hands.{HANDS[hand]}")
+    cfg = copy.copy(getattr(mod, "GRIPPER_SUB_CONTROLLER", None) or mod.HAND_SUB_CONTROLLER)
     if hand == "shadow4f":
         # Shadow without its index finger: its controller sliced in the original order (the kept joints keep their
         # gains).
         keep = [i for i, j in enumerate(cfg["joint_names"]) if not j.startswith("ff_")]
         for key in ("joint_names", "Kp", "Kd"):
             cfg[key] = [cfg[key][i] for i in keep]
-        pads = tuple(p for p in pads if not p.startswith("ff_"))
-        cfg["is_grasping_fn"] = make_is_grasping(pads)
+        cfg["is_grasping_fn"] = make_is_grasping(p for p in mod.FINGER_PAD_LINK_NAMES if not p.startswith("ff_"))
     if "eef_tip_offset" in cfg:  # the arm targets the palm frame, which is already the grasp centre
         cfg["eef_tip_offset"] = [0.0, 0.0, 0.0]
     return cfg

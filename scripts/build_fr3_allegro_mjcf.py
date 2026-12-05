@@ -17,13 +17,13 @@ import copy
 import pathlib
 import xml.etree.ElementTree as ET
 
-from _fr3_eef_mjcf import emit
+from _fr3_eef_mjcf import FLANGE_FRAME, FLANGE_Z, emit
 
 ROBOTS = pathlib.Path(__file__).resolve().parents[1] / "unienv_genesis_collection" / "assets" / "robots"
 
 #: FR3 flange (end of link7) along link7 +z, and the hand's rotation about it (as for the Franka Hand: -45 deg).
-FLANGE_Z = 0.107
-FLANGE_QUAT = "0.9238795 0 0 -0.3826834"
+#: The flange rotation as the model writes it (7 decimals).
+FLANGE_QUAT = " ".join(f"{v:.7f}".rstrip("0").rstrip(".") for v in FLANGE_FRAME.quat)
 #: Allegro palm origin above its mounting face (the palm's -z end, 0.095 m) plus a 5 mm adapter plate.
 ALLEGRO_MOUNT_Z = 0.095 + 0.005
 FR3_HOME = "0 0 0 -1.57079 0 1.57079 -0.7853"

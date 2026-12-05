@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with a Shadow DEX-EE three-finger hand.
 
 The hand is mounted by the back of its palm on the FR3 flange, its palm facing along the flange axis
-(``scripts/build_fr3_dexee_mjcf.py`` builds ``franka_fr3_dexee/fr3_dexee.xml`` from ``franka_fr3_hand/fr3_hand.xml``
+(``scripts/build_fr3_dexee_mjcf.py`` builds the end effector model ``eef/dexee.xml`` from ``franka_fr3_hand/fr3_hand.xml``
 and ``shadow_dexee/shadow_dexee.xml``, mujoco_menagerie ``shadow_dexee``).
 
 DOF summary (qpos order):
@@ -11,46 +11,17 @@ DOF summary (qpos order):
 
 Default ``"combined"`` controller:
   - ``"arm"``:  ``eef_pose`` (IK) on the hand's ``palm`` frame (+x out of the palm, +z along the fingers).
-  - ``"hand"``: ``joint_position``, the 12 joints (:data:`HAND_JOINT_NAMES`).
+  - ``"hand"``: ``joint_position``, the 12 joints (:data:`~unienv_genesis_collection.robots.hands.dexee.HAND_JOINT_NAMES`).
 
 Gains: the model drives its joints through the ``mujoco.pid`` plugin (which Genesis does not implement); the build
 script turns those into position actuators with the plugin's own ``kp`` / ``kd`` (2.8 / 0.03, 2.5 / 0.02, 1.1 /
-0.01, 0.6 / 0.008 per joint), which is what :data:`HAND_KP` / :data:`HAND_KD` repeat here.
+0.01, 0.6 / 0.008 per joint), which is what :data:`~unienv_genesis_collection.robots.hands.dexee.HAND_KP` / :data:`~unienv_genesis_collection.robots.hands.dexee.HAND_KD` repeat here.
 
 MJCF source: mujoco_menagerie ``shadow_dexee`` (Apache 2.0), pinned in ``shadow_dexee/SOURCE.txt``.
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
-from unienv_genesis.options.attach_option import LinkAttachment
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
-from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
-from unienv_genesis_collection.robots.hands.dexee import (  # the hand's description, kept importable from here
-    FINGERS,
-    HAND_JOINT_NAMES,
-    PALM_LINK_NAME,
-    FINGER_PAD_LINK_NAMES,
-    _KP,
-    _KD,
-    HAND_KP,
-    HAND_KD,
-    HAND_HOME_JOINT_POSITIONS,
-    COUPLINGS,
-    HAND_SUB_CONTROLLER,
-)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
-
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        "target_link": LinkAttachment(link_name=PALM_LINK_NAME),
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "hand": HAND_SUB_CONTROLLER,
-}
 
 
 class FrankaFR3WithDexee(FrankaFR3Assembly):

@@ -35,23 +35,32 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+from unienv_genesis_collection.robots.arms.franka_fr3 import FLANGE as FLANGE_FRAME
+
 ROBOTS = pathlib.Path(__file__).resolve().parents[1] / "unienv_genesis_collection" / "assets" / "robots"
 
-#: ``fr3_link7`` -> flange, from ``fr3_hand.xml`` (the Franka Hand hangs at ``pos="0 0 0.107"``).
-FLANGE_Z = 0.107
+def pose_matrix(pos, quat) -> np.ndarray:
+    """A 4x4 transform from ``pos`` and a ``(w, x, y, z)`` quaternion."""
+    w, x, y, z = np.asarray(quat, dtype=float) / np.linalg.norm(quat)
+    T = np.eye(4)
+    T[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                 [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                 [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    T[:3, 3] = pos
+    return T
+
+
+#: ``fr3_link7`` -> the FR3 flange frame (:data:`unienv_genesis_collection.robots.arms.franka_fr3.FLANGE`, the frame
+#: the arm part mounts end effectors on): on the flange plane, +z out of the flange, +x along the Franka Hand's x axis
+#: (``fr3_link7`` x turned -45 deg about z), +y along its y axis. The mountable end effector models
+#: (``scripts/build_eef_mjcf.py``) give their pose in it.
+FLANGE = pose_matrix(FLANGE_FRAME.pos, FLANGE_FRAME.quat)
+#: The flange's height on ``fr3_link7`` (where ``fr3_hand.xml`` hangs the Franka Hand).
+FLANGE_Z = float(FLANGE[2, 3])
 #: Thickness of the adapter plate between the flange and the end effector.
 ADAPTER = 0.005
-#: ``fr3_link7`` -> the FR3 flange frame, for end effectors mounted at run time (``RobotAssemblyNode``): on the flange
-#: plane, +z out of the flange, +x along the Franka Hand's x axis (``fr3_link7`` x turned -45 deg about z), +y along
-#: the Franka Hand's y axis. The mountable end effector models (``scripts/build_eef_mjcf.py``) give their pose in it.
-FLANGE = np.eye(4)
-FLANGE[:3, :3] = np.stack(
-    [[np.sqrt(0.5), -np.sqrt(0.5), 0.0], [np.sqrt(0.5), np.sqrt(0.5), 0.0], [0.0, 0.0, 1.0]], axis=1
-)
-FLANGE[:3, 3] = [0.0, 0.0, FLANGE_Z]
 #: The FR3 ``home`` keyframe of ``fr3_hand.xml``.
 FR3_HOME = "0 0 0 -1.57079 0 1.57079 -0.7853"
-_C = np.sqrt(0.5)
 
 #: Attributes that reference a name and must follow a rename.
 NAMED = ("name", "joint", "joint1", "joint2", "body1", "body2", "mesh", "material", "texture", "site", "tendon")
@@ -86,6 +95,17 @@ def quat_from_matrix(R: np.ndarray) -> np.ndarray:
 
 def fmt(values) -> str:
     return " ".join(f"{float(v):.6g}" for v in values)
+
+
+def write_mount_pose(custom: ET.Element, T: np.ndarray) -> None:
+    """Write a mount pose as the custom numerics ``mount_pos`` / ``mount_quat`` (``(w, x, y, z)``), with components
+    below 1e-12 written as 0 (rounding noise there would change the file with every change in arithmetic)."""
+    def clean(v):
+        v = np.asarray(v, dtype=float)
+        return np.where(np.abs(v) < 1e-12, 0.0, v) + 0.0  # + 0.0: no "-0"
+
+    ET.SubElement(custom, "numeric", name="mount_pos", data=fmt(clean(T[:3, 3])))
+    ET.SubElement(custom, "numeric", name="mount_quat", data=fmt(clean(quat_from_matrix(T[:3, :3]))))
 
 
 def set_pose(el: ET.Element, T: np.ndarray) -> None:
@@ -129,7 +149,8 @@ def mount_transform(x_palm: np.ndarray, y_palm: np.ndarray, z_palm: np.ndarray, 
     Returns:
         The hand root's 4x4 pose in ``fr3_link7``.
     """
-    D = np.stack([np.array([0.0, 0.0, 1.0]), np.array([-_C, -_C, 0.0]), np.array([_C, -_C, 0.0])], axis=1)
+    F = FLANGE[:3, :3]
+    D = np.stack([F[:, 2], -F[:, 1], F[:, 0]], axis=1)  # palm x, y, z -> flange z, -y, x
     A = np.stack([x_palm, y_palm, z_palm], axis=1)
     R = D @ A.T
     T = np.eye(4)
@@ -141,7 +162,7 @@ def mount_transform(x_palm: np.ndarray, y_palm: np.ndarray, z_palm: np.ndarray, 
 def gripper_mount(x_palm: np.ndarray, y_palm: np.ndarray, z_palm: np.ndarray, mount_point: np.ndarray):
     """Gripper root pose on the flange: +z of the palm frame (the approach) out of the flange, +y (closing) along
     the Franka Hand's y axis, and the gripper's own rear face (:paramref:`mount_point`) on the adapter plate."""
-    D = np.stack([np.array([_C, -_C, 0.0]), np.array([_C, _C, 0.0]), np.array([0.0, 0.0, 1.0])], axis=1)
+    D = FLANGE[:3, :3]  # the gripper's palm frame is the flange frame
     A = np.stack([x_palm, y_palm, z_palm], axis=1)
     R = D @ A.T
     T = np.eye(4)

@@ -15,7 +15,7 @@ bodies. Here they are collected under one root body (``wuji_hand``, the palm) so
   bases run from the thumb side at +y to the pinky at -y, so finger 2 is the index).
 * Default classes, materials and mesh names get the ``wuji_`` prefix. Every joint is driven by its own position
   actuator in the source; the source's ``kp`` is 0.5 N m / rad, so the robot class raises the gains
-  (``franka_fr3_wuji.HAND_KP``) and keeps the source's ``forcerange``.
+  (``robots.hands.wuji.HAND_KP``) and keeps the source's ``forcerange``.
 
 * **Mount.** By the back of the palm: the palm block is 32 mm thick along the palm normal (+x, x from -17.8 mm to
   +14.1 mm) and 81 x 105 mm across; its back face (x = -17.8 mm) is set on the FR3 flange through a 5 mm adapter,

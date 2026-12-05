@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with the UMI gripper.
 
 The gripper is mounted on its own base plate's rear face on the FR3 flange, its fingers pointing along the flange
-axis (``scripts/build_fr3_umi_mjcf.py`` builds ``franka_fr3_umi/fr3_umi.xml`` from ``franka_fr3_hand/fr3_hand.xml``
+axis (``scripts/build_fr3_umi_mjcf.py`` builds the end effector model ``eef/umi.xml`` from ``franka_fr3_hand/fr3_hand.xml``
 and ``umi_gripper/umi_gripper.xml``, mujoco_menagerie ``umi_gripper``).
 
 The gripper is the hand-held UMI rig made rigid: its upstream six base joints (the human hand's compliance) and
@@ -21,33 +21,8 @@ Default ``"combined"`` controller:
 MJCF source: mujoco_menagerie ``umi_gripper`` (MIT), pinned in ``umi_gripper/SOURCE.txt``.
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
-from unienv_genesis.options.attach_option import LinkAttachment
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
-from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
-from unienv_genesis_collection.robots.hands.umi import (  # the gripper's description, kept importable from here
-    PALM_LINK_NAME,
-    GRIPPER_DRIVER_NAMES,
-    GRIPPER_PAD_LINK_NAMES,
-    COUPLINGS,
-    CLOSED,
-    GRIPPER_HOME_JOINT_POSITIONS,
-    GRIPPER_SUB_CONTROLLER,
-)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, GRIPPER_HOME_JOINT_POSITIONS])
-
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        "target_link": LinkAttachment(link_name=PALM_LINK_NAME),
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "gripper": GRIPPER_SUB_CONTROLLER,
-}
 
 
 class FrankaFR3WithUmi(FrankaFR3Assembly):

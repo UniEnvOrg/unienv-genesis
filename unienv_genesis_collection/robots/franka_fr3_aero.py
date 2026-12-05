@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with a Tetheria Aero Hand Open.
 
 The hand is mounted by the back of its palm on the FR3 flange, its palm facing along the flange axis
-(``scripts/build_fr3_aero_mjcf.py`` builds ``franka_fr3_aero/fr3_aero.xml`` from ``franka_fr3_hand/fr3_hand.xml``
+(``scripts/build_fr3_aero_mjcf.py`` builds the end effector model ``eef/aero.xml`` from ``franka_fr3_hand/fr3_hand.xml``
 and ``tetheria_aero_hand_open/right_hand.xml``, mujoco_menagerie ``tetheria_aero_hand_open``).
 
 DOF summary (qpos order):
@@ -9,7 +9,7 @@ DOF summary (qpos order):
   Hand: 16 joints: per finger (index, middle, ring, pinky) MCP flexion, PIP and DIP; the thumb's abduction, CMC
         flexion, MCP and IP. The four DIPs follow their PIP and the thumb's IP follows its MCP (upstream one
         tendon per finger; the equality constraints are in the MJCF), so 11 joints are driven
-        (:data:`HAND_JOINT_NAMES`).
+        (:data:`~unienv_genesis_collection.robots.hands.aero.HAND_JOINT_NAMES`).
 
 Upstream the hand is driven through six flexor tendons on their lengths plus one joint; Genesis ignores MJCF
 tendons, so the build script gives each driven joint its own position actuator instead.
@@ -22,36 +22,8 @@ MJCF source: mujoco_menagerie ``tetheria_aero_hand_open`` (Apache 2.0), pinned i
 ``tetheria_aero_hand_open/SOURCE.txt``.
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
-from unienv_genesis.options.attach_option import LinkAttachment
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
-from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
-from unienv_genesis_collection.robots.hands.aero import (  # the hand's description, kept importable from here
-    FINGERS,
-    HAND_JOINT_NAMES,
-    PALM_LINK_NAME,
-    FINGER_PAD_LINK_NAMES,
-    _KP,
-    HAND_KP,
-    HAND_KD,
-    HAND_HOME_JOINT_POSITIONS,
-    COUPLINGS,
-    HAND_SUB_CONTROLLER,
-)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
-
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        "target_link": LinkAttachment(link_name=PALM_LINK_NAME),
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "hand": HAND_SUB_CONTROLLER,
-}
 
 
 class FrankaFR3WithAero(FrankaFR3Assembly):

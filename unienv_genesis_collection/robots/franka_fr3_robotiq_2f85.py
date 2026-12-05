@@ -5,100 +5,11 @@ MJCF sources (Apache 2.0):
   Gripper: https://github.com/google-deepmind/mujoco_menagerie/tree/main/robotiq_2f85_v4
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
 from unienv_genesis.nodes.sensors.camera_node import CameraSensorNodeOptions
-from unienv_genesis.options.attach_option import AttachFromName, LinkAttachment
+from unienv_genesis.options.attach_option import AttachFromName
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis_collection.sensors.cameras.zed import get_zed_mini_camera_options, ZedSupportedResolution
-from unienv_genesis_collection.robots.grasp_utils import make_is_grasping
-
-# Default home joint positions: FR3 arm (7 DOF) + Robotiq 2F-85 (6 passive joints, open)
-ARM_HOME_JOINT_POSITIONS = torch.tensor([0.0, 0.0, 0.0, -1.57079, 0.0, 1.57079, -0.7853])
-GRIPPER_HOME_JOINT_POSITIONS = torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, GRIPPER_HOME_JOINT_POSITIONS])
-
-# End-effector link name for IK control: the Robotiq base, at the FR3 flange
-# (``fr3_flange``) origin and rotated 90 degrees about its z axis, so the arm
-# EEF is the flange (same origin and tool z axis).
-EE_LINK_NAME = "g_base"
-
-# Gripper tip (between the fingertips, centred in the open direction) in the
-# EEF (``g_base``) frame: 0.159 m along the approach axis (Robotiq base to
-# fingertip, mujoco_menagerie CAD). Grasp candidates place this point (see
-# base_object.list_box_gripper_grasping_candidates_local); the reference
-# policies read it from the gripper sub-controller's ``eef_tip_offset``.
-GRIPPER_TIP_OFFSET = [0.0, 0.0, 0.159]
-
-# Joint names for arm and gripper (resolved to indexes at controller init)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-GRIPPER_DRIVER_NAMES = ["g_left_driver_joint", "g_right_driver_joint"]
-
-# Pad link names for grasp contact detection
-GRIPPER_PAD_LINK_NAMES = ["g_left_pad", "g_right_pad"]
-
-# Max joint velocity used by the arm's IK controller (rad/s).  This
-# rate-limits the per-step IK joint-position targets.  Originally the DROID
-# real-robot teleop limit (0.2 rad/s —
-# Ref: https://github.com/droid-dataset/droid/blob/main/droid/robot_ik/robot_ik_solver.py#L10
-# ); raised to 0.4 rad/s for simulation, where the conservative teleop limit
-# made the arm too slow to track transport waypoints (the Kp/Kd gains below are
-# the MuJoCo-menagerie values, which tolerate this).
-DROID_FRANKA_ARM_IK_VEL_LIMIT = 0.4
-
-# Franka hardware per-joint velocity limits (rad/s) from franka_hardware.yaml.
-# Intentionally retained as hardware/reference documentation for future
-# controller/planner work, even though the active controller uses the DROID
-# IK velocity limit above; NOT wired into any active controller.
-FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS = torch.tensor([2.075, 2.075, 2.075, 2.075, 2.51, 2.51, 2.51])
-
-# Previous DROID_-prefixed name, intentionally retained alongside the
-# reference constant above as searchable hardware documentation. Prefer
-# ``FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS``; both names refer to the same
-# reference tensor and neither feeds the active controller.
-DROID_FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS = FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS
-
-
-# Default combined sub-controller configuration
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        # The arm EEF is the flange; the gripper tip is the gripper's
-        # ``eef_tip_offset`` below.
-        "target_link": LinkAttachment(link_name=EE_LINK_NAME),
-        "Kp": torch.tensor([4500, 4500, 3500, 3500, 2000, 2000, 2000], dtype=torch.float32),
-        "Kd": torch.tensor([450, 450, 350, 350, 200, 200, 200], dtype=torch.float32),
-        # DROID IK/controller velocity limit for the Franka arm (rad/s).
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "gripper": {
-        "controller_type": "mimic_joint_position",
-        "joint_names": GRIPPER_DRIVER_NAMES,
-        "Kp": 100.0,
-        "Kd": 10.0,
-        # Gripper convention: -1 = fully open (driver=0), +1 = fully closed (driver=0.9)
-        # finger_pos = action * multiplier + shift
-        "multiplier": 0.45,
-        "shift": 0.45,
-        "control_low": -1,
-        "control_high": 1,
-        "is_grasping_fn": make_is_grasping(GRIPPER_PAD_LINK_NAMES),
-        # Grasp frame directions in the EEF frame (g_base body frame).
-        # approach_direction: axis along which the gripper approaches the
-        #   object (fingertip direction); the tip offset is measured along this.
-        # open_direction: axis along which the fingers separate.
-        "approach_direction": [0.0, 0.0, 1.0],
-        "open_direction": [1.0, 0.0, 0.0],
-        "gripper_width": 0.085,
-        "gripper_depth": 0.035,
-        "gripper_open_action": -1.0,  # action value for fully open gripper
-        "gripper_close_action": 1.0,  # action value for fully closed gripper
-        # Gripper tip in the arm EEF (flange) frame.
-        "eef_tip_offset": GRIPPER_TIP_OFFSET,
-    },
-}
 
 
 class FrankaFR3WithRobotiq2F85(FrankaFR3Assembly):

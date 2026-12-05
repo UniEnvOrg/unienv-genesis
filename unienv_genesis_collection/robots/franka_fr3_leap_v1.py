@@ -13,41 +13,14 @@ DOF summary (qpos order):
 
 Default ``"combined"`` controller:
   - ``"arm"``:  ``eef_pose`` (IK) on the hand's ``palm`` frame (+x out of the palm, +z along the fingers).
-  - ``"hand"``: ``joint_position``, the 16 joints (:data:`HAND_JOINT_NAMES`), with the model's own 3 N m / rad
+  - ``"hand"``: ``joint_position``, the 16 joints (:data:`~unienv_genesis_collection.robots.hands.leap_v1.HAND_JOINT_NAMES`), with the model's own 3 N m / rad
     gains (they hold a ~0.3 kg object).
 
 MJCF source: mujoco_menagerie ``leap_hand`` (MIT), pinned in ``leap_hand/SOURCE.txt``.
 """
 
-import torch
-
 from unienv_genesis import GenesisWorld
-from unienv_genesis.options.attach_option import LinkAttachment
 from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
-from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
-from unienv_genesis_collection.robots.hands.leap_v1 import (  # the hand's description, kept importable from here
-    FINGERS,
-    HAND_JOINT_NAMES,
-    PALM_LINK_NAME,
-    FINGER_PAD_LINK_NAMES,
-    HAND_KP,
-    HAND_KD,
-    HAND_HOME_JOINT_POSITIONS,
-    COUPLINGS,
-    HAND_SUB_CONTROLLER,
-)
-ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
-HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
-
-_DEFAULT_SUB_CONTROLLERS = {
-    "arm": {
-        "controller_type": "eef_pose",
-        "joint_names": ARM_JOINT_NAMES,
-        "target_link": LinkAttachment(link_name=PALM_LINK_NAME),
-        "max_joint_pos_vel": DROID_FRANKA_ARM_IK_VEL_LIMIT,
-    },
-    "hand": HAND_SUB_CONTROLLER,
-}
 
 
 class FrankaFR3WithLeapV1(FrankaFR3Assembly):

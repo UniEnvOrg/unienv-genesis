@@ -30,17 +30,30 @@ if not gs._initialized:
     gs.init(backend=gs_backend.cpu)
 
 from unienv_genesis import GenesisWorld
-from unienv_genesis_collection.robots import (
-    franka_emika_panda,
-    franka_fr3_hand,
-    franka_fr3_robotiq_2f85,
-)
+from unienv_genesis_collection.robots import franka_emika_panda
+from unienv_genesis_collection.robots.arms import franka_fr3
+from unienv_genesis_collection.robots.hands import franka_hand, robotiq_2f85
 from unienv_genesis_collection.robots.franka_emika_panda import FrankaEmikaPanda
 from unienv_genesis_collection.robots.franka_fr3_robotiq_2f85 import FrankaFR3WithRobotiq2F85
 from unienv_genesis_refpolicy.base.tip_frame import TipFrameEEFController, tip_frame_controller
 from unienv_interface.world import WorldEnv
 
-_VARIANT_MODULES = [franka_emika_panda, franka_fr3_hand, franka_fr3_robotiq_2f85]
+class _Variant:
+    """A Franka robot's arm constants module and its default arm / gripper sub-controller configs."""
+
+    def __init__(self, name, constants, arm, gripper, pads):
+        self.__name__, self.constants, self.arm, self.gripper, self.pads = name, constants, arm, gripper, pads
+
+
+_FR3_ARM = franka_fr3.fr3_arm_part().sub_controllers["arm"]
+_VARIANT_MODULES = [
+    _Variant("franka_emika_panda", franka_emika_panda, franka_emika_panda._DEFAULT_SUB_CONTROLLERS["arm"],
+             franka_emika_panda._DEFAULT_SUB_CONTROLLERS["gripper"], ["left_finger", "right_finger"]),
+    _Variant("franka_fr3_hand", franka_fr3, _FR3_ARM, franka_hand.GRIPPER_SUB_CONTROLLER,
+             ["left_finger", "right_finger"]),
+    _Variant("franka_fr3_robotiq_2f85", franka_fr3, {**_FR3_ARM, **robotiq_2f85.ARM_OVERRIDES},
+             robotiq_2f85.GRIPPER_SUB_CONTROLLER, ["g_left_pad", "g_right_pad"]),
+]
 _HARDWARE_LIMITS = [2.075, 2.075, 2.075, 2.075, 2.51, 2.51, 2.51]
 
 
@@ -56,8 +69,8 @@ ARM_IK_VEL_LIMIT = 0.4
 @pytest.mark.parametrize("mod", _VARIANT_MODULES, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
 def test_arm_max_joint_pos_vel_is_droid_limit(mod):
     """Active arm rate limit is the scalar 0.4 rad/s IK velocity limit."""
-    assert mod.DROID_FRANKA_ARM_IK_VEL_LIMIT == ARM_IK_VEL_LIMIT
-    limit = mod._DEFAULT_SUB_CONTROLLERS["arm"]["max_joint_pos_vel"]
+    assert mod.constants.DROID_FRANKA_ARM_IK_VEL_LIMIT == ARM_IK_VEL_LIMIT
+    limit = mod.arm["max_joint_pos_vel"]
     assert isinstance(limit, float) and limit == ARM_IK_VEL_LIMIT, (
         f"{mod.__name__}: arm max_joint_pos_vel should be the scalar "
         f"{ARM_IK_VEL_LIMIT} rad/s, got {limit!r}"
@@ -67,17 +80,16 @@ def test_arm_max_joint_pos_vel_is_droid_limit(mod):
 @pytest.mark.parametrize("mod", _VARIANT_MODULES, ids=lambda m: m.__name__.rsplit(".", 1)[-1])
 def test_hardware_limits_kept_as_reference_only(mod):
     """Hardware per-joint limits remain available as reference constants."""
-    ref = mod.FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS
+    ref = mod.constants.FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS
     assert torch.allclose(ref, torch.tensor(_HARDWARE_LIMITS))
     # The legacy DROID_-prefixed name remains as a backward-compatible
     # alias bound to the very same reference tensor.
-    assert hasattr(mod, "DROID_FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS")
-    alias = mod.DROID_FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS
+    assert hasattr(mod.constants, "DROID_FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS")
+    alias = mod.constants.DROID_FRANKA_HARDWARE_ARM_JOINT_VEL_LIMITS
     assert alias is ref
     assert torch.allclose(alias, torch.tensor(_HARDWARE_LIMITS))
     # The reference constant must not leak into the active controller config.
-    arm_cfg = mod._DEFAULT_SUB_CONTROLLERS["arm"]
-    assert arm_cfg["max_joint_pos_vel"] is not ref
+    assert mod.arm["max_joint_pos_vel"] is not ref
 
 
 # ---------------------------------------------------------------------------
@@ -103,12 +115,7 @@ class _FakeRobotEntity:
 
 
 def _variant_pads(mod):
-    fn = mod._DEFAULT_SUB_CONTROLLERS["gripper"]["is_grasping_fn"]
-    if mod is franka_fr3_robotiq_2f85:
-        names = ["g_left_pad", "g_right_pad"]
-    else:
-        names = ["left_finger", "right_finger"]
-    return fn, names
+    return mod.gripper["is_grasping_fn"], mod.pads
 
 
 def _make_entity(mod, device, batched):
@@ -212,10 +219,10 @@ def test_panda_combined_controller_uses_droid_limit():
 # ---------------------------------------------------------------------------
 
 def test_fr3_robotiq_arm_eef_is_flange_and_gripper_has_tip_offset():
-    arm = franka_fr3_robotiq_2f85._DEFAULT_SUB_CONTROLLERS["arm"]
-    gripper = franka_fr3_robotiq_2f85._DEFAULT_SUB_CONTROLLERS["gripper"]
-    assert arm["target_link"].link_name == "g_base"
-    assert arm["target_link"].offset_pos is None
+    eef = robotiq_2f85.part().frames["eef"]
+    gripper = robotiq_2f85.GRIPPER_SUB_CONTROLLER
+    assert eef.link_name == "g_base"
+    assert tuple(eef.pos) == (0.0, 0.0, 0.0) and tuple(eef.quat) == (1.0, 0.0, 0.0, 0.0)
     assert gripper["eef_tip_offset"] == [0.0, 0.0, 0.159]
     # The tip lies along the approach axis the grasp policies align.
     assert gripper["approach_direction"] == [0.0, 0.0, 1.0]
@@ -286,7 +293,8 @@ def test_collection_robot_spaces_are_described(module_name, class_name):
     validate_metadata(robot.action_space)
 
     n_eef = 0
-    for sub_name, config in module._DEFAULT_SUB_CONTROLLERS.items():
+    configs = getattr(robot, "sub_controller_configs", None) or module._DEFAULT_SUB_CONTROLLERS
+    for sub_name, config in configs.items():
         controller = robot.controller[sub_name]
         validate_metadata(controller.get_action_dict_space())
         if config.get("target_link") is None:

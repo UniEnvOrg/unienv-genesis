@@ -8,10 +8,10 @@ merged ``tianji_marvin_<hand>`` model (``build_tianji_hand_mjcf._tianji_base``),
   is, carrying the base's right shoulder housing) at the origin, its pose on ``base`` in the custom numerics
   ``mount_pos`` / ``mount_quat``.
 
-Each arm with its hand is one kinematic tree whose DOFs Genesis needs contiguous, so a ``RobotAssemblyNode`` builds
-them in that order: base + left arm, left hand (on ``Link7_L``), right arm (fixed where it sits on ``base``; Genesis's
-IK does not work for an entity attached below another entity's link), right hand (on ``Link7_R``). The hand models (``eef/tianji_<hand>_<side>.xml``) give their pose in
-``Link7``'s frame. ``home``: the Tianji model's arm joints.
+Each arm with its hand is one kinematic tree whose DOFs Genesis needs contiguous, so a ``RobotAssemblyNode`` builds them
+in that order: base + left arm, left hand (on ``Link7_L``), right arm (fixed where it sits on ``base``; Genesis's IK
+does not work for an entity attached below another entity's link), right hand (on ``Link7_R``). The hand models
+(``eef/tianji_<hand>_<side>.xml``) give their pose in ``Link7``'s frame. ``home``: the Tianji model's arm joints.
 
 Run from the repository root:  python scripts/build_tianji_arms_mjcf.py
 """
@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from _fr3_eef_mjcf import ROBOTS, T_of, _write, fmt, quat_from_matrix, set_pose
+from _fr3_eef_mjcf import ROBOTS, T_of, _write, set_pose, write_mount_pose
 from build_eef_mjcf import _home_by_joint
 from build_tianji_hand_mjcf import ASSETS, TIANJI, _tianji_base
 
@@ -43,7 +43,8 @@ def _prune_assets(root: ET.Element) -> None:
     asset = root.find("asset")
     used |= {a.get("texture") for a in asset if a.tag == "material" and a.get("texture") and a.get("name") in used}
     for a in list(asset):
-        if isinstance(a.tag, str) and a.tag in ASSETS and (a.get("name") or pathlib.Path(a.get("file", "")).stem) not in used:
+        name = a.get("name") or pathlib.Path(a.get("file", "")).stem
+        if isinstance(a.tag, str) and a.tag in ASSETS and name not in used:
             asset.remove(a)
 
 
@@ -61,7 +62,8 @@ def _keep_sections(root: ET.Element, bodies: set[str], joints: set[str]) -> None
 
 def _home(root: ET.Element, home: dict) -> None:
     joints = [j.get("name") for j in root.find("worldbody").iter("joint")]
-    ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=" ".join(v for j in joints for v in home[j]))
+    qpos = " ".join(v for j in joints for v in home[j])
+    ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=qpos)
 
 
 def build() -> list[pathlib.Path]:
@@ -116,8 +118,7 @@ def build() -> list[pathlib.Path]:
     _home(r, home)
     custom = ET.SubElement(r, "custom")
     custom.append(ET.Comment(" The root body's pose on the base. "))
-    ET.SubElement(custom, "numeric", name="mount_pos", data=fmt(mount[:3, 3]))
-    ET.SubElement(custom, "numeric", name="mount_quat", data=fmt(quat_from_matrix(mount[:3, :3])))
+    write_mount_pose(custom, mount)
     _prune_assets(left)
     return [_write(left, OUT / "tianji_marvin_base_left_arm.xml"), _write(r, OUT / "tianji_marvin_right_arm.xml")]
 
