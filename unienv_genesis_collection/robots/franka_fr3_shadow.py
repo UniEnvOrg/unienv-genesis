@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with a Shadow Dexterous Hand.
 
 The hand (the right-hand model) is mounted by the back of its palm on the FR3 flange, its palm facing along the
-flange axis (``scripts/build_fr3_shadow_mjcf.py`` builds ``franka_fr3_shadow/fr3_shadow.xml`` from
+flange axis (``scripts/build_fr3_shadow_mjcf.py`` builds the end effector model ``eef/shadow.xml`` from
 ``franka_fr3_hand/fr3_hand.xml`` and ``shadow_hand/right_hand.xml``, mujoco_menagerie ``shadow_hand``).
 
 DOF summary (qpos order):

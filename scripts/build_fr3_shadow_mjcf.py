@@ -1,6 +1,7 @@
 """Build the FR3 + Shadow Hand MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_shadow/fr3_shadow.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_shadow/fr3_shadow.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/shadow.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the Shadow Dexterous Hand (``shadow_hand/right_hand.xml``, mujoco_menagerie ``shadow_hand``, Apache
 2.0, pinned in ``shadow_hand/SOURCE.txt``).
 

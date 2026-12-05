@@ -16,10 +16,14 @@ body is written at the origin and its pose on the flange (:data:`_fr3_eef_mjcf.F
 ``mount_pos`` / ``mount_quat`` (``(w, x, y, z)``).
 
 The Tianji Marvin's hands (:data:`TIANJI_MODELS`) are cut the same way from its merged models, per side: from under
-``Link7_L`` / ``Link7_R``, with the ``left_`` / ``right_`` prefix dropped from their names (each hand is an entity of its
-own), and their mount pose in ``Link7``'s frame.
+``Link7_L`` / ``Link7_R``, with the ``left_`` / ``right_`` prefix dropped from their names (each hand is an entity of
+its own), and their mount pose in ``Link7``'s frame.
 
-Run from the repository root:  python scripts/build_eef_mjcf.py [name ...]
+Merged models are build intermediates: the build scripts keep them in memory (``_fr3_eef_mjcf.emit``) and call
+:func:`emit_eef`, which writes their end effectors. Run on its own, this writes the end effectors of the source models
+(``_fr3_eef_mjcf.SOURCE_FILES``); ``build_robot_models.py`` builds everything.
+
+Run from the repository root:  python scripts/build_eef_mjcf.py
 """
 
 from __future__ import annotations
@@ -58,7 +62,8 @@ MODELS = {
     "franka_fr3_dex3/fr3_dex3_left.xml": "dex3_left",
     "franka_fr3_wuji2/fr3_wuji2_right.xml": "wuji2_right",
     "franka_fr3_wuji2/fr3_wuji2_left.xml": "wuji2_left",
-    # Built locally (when present): Sharpa drawn with its textured high-fidelity meshes (scripts/build_sharpa_hifi_mjcf.py).
+    # Built locally (when present): Sharpa drawn with its textured high-fidelity meshes
+    # (scripts/build_sharpa_hifi_mjcf.py).
     "franka_fr3_sharpa/fr3_sharpa_right_hifi.xml": "sharpa_hifi_right",
     "franka_fr3_sharpa/fr3_sharpa_left_hifi.xml": "sharpa_hifi_left",
 }
@@ -106,6 +111,18 @@ def _resolve(path_dir: pathlib.Path, sub: str, file: str) -> str:
     return file if os.path.isabs(file) else os.path.normpath(os.path.join(path_dir, sub, file))
 
 
+def emit_eef(src: ET.Element, merged_rel: str) -> list[pathlib.Path]:
+    """Write the end effector models cut from the merged model ``merged_rel`` (:data:`MODELS`,
+    :data:`TIANJI_MODELS`)."""
+    if merged_rel in MODELS:
+        return [extract(merged_rel, MODELS[merged_rel], src=src)]
+    if merged_rel in TIANJI_MODELS:
+        name = TIANJI_MODELS[merged_rel]
+        return [extract(merged_rel, f"tianji_{name}_{side}", wrist=wrist, frame=np.eye(4), strip=f"{side}_", src=src)
+                for side, wrist in TIANJI_SIDES.items()]
+    raise KeyError(f"no end effector model is cut from {merged_rel}")
+
+
 def _home_by_joint(src: ET.Element) -> dict[str, list[str]]:
     """``{joint: its qpos entries}`` of the model's ``home`` keyframe (joints in model order)."""
     key = src.find("keyframe")
@@ -148,11 +165,13 @@ def _strip_prefix(tree: ET.Element, prefix: str) -> None:
 
 
 def extract(merged_rel: str, name: str, wrist: str = "fr3_link7", frame: np.ndarray = FLANGE,
-            strip: str | None = None) -> pathlib.Path:
-    """Write ``eef/<name>.xml``: the end effector under ``wrist`` in ``merged_rel``, its mount pose in ``frame`` (the
-    interface frame in ``wrist``'s frame), ``strip`` removed from its names."""
+            strip: str | None = None, src: ET.Element | None = None) -> pathlib.Path:
+    """Write ``eef/<name>.xml``: the end effector under ``wrist`` in the merged model ``merged_rel`` (``src`` if
+    given, else the file), its mount pose in ``frame`` (the interface frame in ``wrist``'s frame), ``strip`` removed
+    from its names."""
     src_path = ROBOTS / merged_rel
-    src = ET.parse(src_path).getroot()
+    if src is None:
+        src = ET.parse(src_path).getroot()
     world = src.find("worldbody")
     parent_of = {c: p for p in world.iter() for c in p}
     link7 = next(b for b in world.iter("body") if b.get("name") == wrist)
@@ -293,14 +312,9 @@ def extract(merged_rel: str, name: str, wrist: str = "fr3_link7", frame: np.ndar
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("names", nargs="*", help=f"end effectors to write (default: all of {sorted(MODELS.values())} "
-                        f"and tianji_<name> for {sorted(TIANJI_MODELS.values())})")
-    wanted = set(parser.parse_args().names)
-    for merged, eef in MODELS.items():
-        if (not wanted or eef in wanted) and (ROBOTS / merged).exists():
-            print(extract(merged, eef))
-    for merged, eef in TIANJI_MODELS.items():
-        if (not wanted or f"tianji_{eef}" in wanted) and (ROBOTS / merged).exists():
-            for side, wrist in TIANJI_SIDES.items():
-                print(extract(merged, f"tianji_{eef}_{side}", wrist=wrist, frame=np.eye(4), strip=f"{side}_"))
+    # The build scripts write the end effectors of the models they build (``build_robot_models.py`` runs them all);
+    # this writes those of the source models (no build script makes them).
+    from _fr3_eef_mjcf import SOURCE_FILES, source
+
+    for merged in SOURCE_FILES:
+        print(*emit_eef(source(merged), merged), sep="\n")

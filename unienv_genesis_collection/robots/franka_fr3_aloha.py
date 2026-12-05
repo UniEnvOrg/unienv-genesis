@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with the ALOHA (ViperX) parallel gripper.
 
 The gripper of the ALOHA bimanual platform is mounted on its own wrist mounting plate on the FR3 flange, its
-fingers pointing along the flange axis (``scripts/build_fr3_aloha_mjcf.py`` builds ``franka_fr3_aloha/fr3_aloha.xml``
+fingers pointing along the flange axis (``scripts/build_fr3_aloha_mjcf.py`` builds the end effector model ``eef/aloha.xml``
 from ``franka_fr3_hand/fr3_hand.xml`` and the right gripper of ``aloha/aloha.xml``, mujoco_menagerie ``aloha``).
 
 DOF summary (qpos order):

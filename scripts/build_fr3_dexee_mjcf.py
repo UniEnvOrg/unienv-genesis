@@ -1,6 +1,7 @@
 """Build the FR3 + Shadow DEX-EE MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_dexee/fr3_dexee.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_dexee/fr3_dexee.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/dexee.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the Shadow DEX-EE three-finger hand (``shadow_dexee/shadow_dexee.xml``, mujoco_menagerie
 ``shadow_dexee``, Apache 2.0, pinned in ``shadow_dexee/SOURCE.txt``).
 

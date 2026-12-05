@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with a LEAP Hand (first generation).
 
 The hand is mounted by the back of its palm on the FR3 flange, its palm facing along the flange axis
-(``scripts/build_fr3_leap_v1_mjcf.py`` builds ``franka_fr3_leap_v1/fr3_leap_v1.xml`` from
+(``scripts/build_fr3_leap_v1_mjcf.py`` builds the end effector model ``eef/leap_v1.xml`` from
 ``franka_fr3_hand/fr3_hand.xml`` and ``leap_hand/right_hand.xml``, mujoco_menagerie ``leap_hand``). This is the
 first-generation LEAP Hand: :mod:`unienv_genesis_collection.robots.franka_fr3_leap` is the v2 Adv hand.
 

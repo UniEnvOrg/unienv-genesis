@@ -42,6 +42,8 @@ import pathlib
 import sys
 import xml.etree.ElementTree as ET
 
+from _fr3_eef_mjcf import emit
+
 import numpy as np
 
 ROBOTS = pathlib.Path(__file__).resolve().parents[1] / "unienv_genesis_collection" / "assets" / "robots"
@@ -250,7 +252,7 @@ def hand_joint_names():
     return [f"{f}_{j}" for f in FINGERS for j in ("mcpf", "mcps", "pip")] + ["thumb_mcpf", "thumb_mcps", "thumb_ip", "palm_4_finger", "palm_thumb"]
 
 
-def build_arm(side: str) -> pathlib.Path:
+def build_arm(side: str) -> list[pathlib.Path]:
     hand = ET.parse(ROBOTS / "leap_v2_adv" / side / f"{side}_hand.xml").getroot()
     src = ET.parse(ROBOTS / "franka_fr3_hand" / "fr3_hand.xml").getroot()
     root = ET.Element("mujoco", model=f"fr3_leap_{side}")
@@ -299,11 +301,7 @@ def build_arm(side: str) -> pathlib.Path:
     con.extend(copy.deepcopy(e) for e in hand.find("contact"))
     home = " ".join(["0"] * 21)
     ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=f"{FR3_HOME} {home}")
-    path = ROBOTS / "franka_fr3_leap" / f"fr3_leap_{side}.xml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ET.indent(root, space="  ")
-    ET.ElementTree(root).write(path, encoding="unicode")
-    return path
+    return emit(root, f"franka_fr3_leap/fr3_leap_{side}.xml")
 
 
 if __name__ == "__main__":

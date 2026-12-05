@@ -1,6 +1,7 @@
 """Build the FR3 + UMI gripper MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_umi/fr3_umi.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_umi/fr3_umi.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/umi.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the UMI (Universal Manipulation Interface) gripper (``umi_gripper/umi_gripper.xml``, mujoco_menagerie
 ``umi_gripper``, MIT, pinned in ``umi_gripper/SOURCE.txt``).
 

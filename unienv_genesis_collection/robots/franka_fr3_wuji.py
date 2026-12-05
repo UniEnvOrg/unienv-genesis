@@ -1,7 +1,7 @@
 """Franka Research FR3 robot descriptor with a Wuji five-finger hand.
 
 The hand (the Wuji hand already used on the Tianji robot) is mounted by the back of its palm on the FR3 flange,
-its palm facing along the flange axis (``scripts/build_fr3_wuji_mjcf.py`` builds ``franka_fr3_wuji/fr3_wuji.xml``
+its palm facing along the flange axis (``scripts/build_fr3_wuji_mjcf.py`` builds the end effector model ``eef/wuji.xml``
 from ``franka_fr3_hand/fr3_hand.xml`` and ``wuji_hand/right.xml``).
 
 DOF summary (qpos order):

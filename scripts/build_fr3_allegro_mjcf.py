@@ -1,6 +1,7 @@
 """Build the FR3 + Wonik Allegro hand MJCFs (one per hand side) from the models in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_allegro/fr3_allegro_left.xml`` and ``fr3_allegro_right.xml``: the FR3 arm of
+Builds ``franka_fr3_allegro/fr3_allegro_<side>.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end
+effector ``eef/allegro_<side>.xml``): the FR3 arm of
 ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand replaced by ``wonik_allegro/<side>_hand.xml``, mounted on the
 flange through a 5 mm adapter plate and turned about the flange axis like the Franka Hand. Names are kept (``fr3_*``,
 ``palm``, ``ffj0`` ...); the Allegro's default classes and materials are prefixed ``allegro_`` because they collide
@@ -15,6 +16,8 @@ from __future__ import annotations
 import copy
 import pathlib
 import xml.etree.ElementTree as ET
+
+from _fr3_eef_mjcf import emit
 
 ROBOTS = pathlib.Path(__file__).resolve().parents[1] / "unienv_genesis_collection" / "assets" / "robots"
 
@@ -60,7 +63,7 @@ def _allegro(side: str):
     return default, assets, palm, actuators, excludes
 
 
-def build(side: str) -> pathlib.Path:
+def build(side: str) -> list[pathlib.Path]:
     src = ET.parse(ROBOTS / "franka_fr3_hand" / "fr3_hand.xml").getroot()
     hand_default, hand_assets, palm, hand_actuators, hand_excludes = _allegro(side)
     root = ET.Element("mujoco", model=f"fr3_allegro_{side}")
@@ -95,11 +98,7 @@ def build(side: str) -> pathlib.Path:
     ET.SubElement(con, "exclude", body1="fr3_link7", body2="palm")
     con.extend(hand_excludes)
     ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=f"{FR3_HOME} {ALLEGRO_HOME}")
-    path = ROBOTS / "franka_fr3_allegro" / f"fr3_allegro_{side}.xml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ET.indent(root, space="  ")
-    ET.ElementTree(root).write(path, encoding="unicode")
-    return path
+    return emit(root, f"franka_fr3_allegro/fr3_allegro_{side}.xml")
 
 
 if __name__ == "__main__":

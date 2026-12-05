@@ -1,6 +1,7 @@
 """Build the FR3 + Sharpa Wave MJCFs (one per hand side) from the models in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_sharpa/fr3_sharpa_left.xml`` and ``fr3_sharpa_right.xml``: the FR3 arm of
+Builds ``franka_fr3_sharpa/fr3_sharpa_<side>.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end
+effector ``eef/sharpa_<side>.xml``): the FR3 arm of
 ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand replaced by ``sharpa_wave/<side>_hand.xml`` (mujoco_menagerie).
 
 * **Names.** The model's side prefix is dropped (``index_PP``, ``thumb_CMC_FE`` ...), so both sides have the same
@@ -22,6 +23,8 @@ from __future__ import annotations
 import copy
 import pathlib
 import xml.etree.ElementTree as ET
+
+from _fr3_eef_mjcf import emit
 
 import numpy as np
 
@@ -59,7 +62,7 @@ def _rename(root: ET.Element, side: str) -> None:
             e.set("name", PREFIX + e.get("name"))
 
 
-def build(side: str) -> pathlib.Path:
+def build(side: str) -> list[pathlib.Path]:
     src = ET.parse(ROBOTS / "franka_fr3_hand" / "fr3_hand.xml").getroot()
     hand = ET.parse(ROBOTS / "sharpa_wave" / f"{side}_hand.xml").getroot()
     mesh_dir = hand.find("compiler").get("meshdir")
@@ -114,11 +117,7 @@ def build(side: str) -> pathlib.Path:
     con.extend(copy.deepcopy(e) for e in hand.find("contact"))
     n_hand = sum(1 for _ in palm_root.iter("joint"))
     ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=f"{FR3_HOME} {' '.join(['0'] * n_hand)}")
-    path = ROBOTS / "franka_fr3_sharpa" / f"fr3_sharpa_{side}.xml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ET.indent(root, space="  ")
-    ET.ElementTree(root).write(path, encoding="unicode")
-    return path
+    return emit(root, f"franka_fr3_sharpa/fr3_sharpa_{side}.xml")
 
 
 if __name__ == "__main__":

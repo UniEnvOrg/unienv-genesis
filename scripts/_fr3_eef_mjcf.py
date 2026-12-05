@@ -2,7 +2,9 @@
 
 Every ``build_fr3_<name>_mjcf.py`` script converts one hand or gripper model to MJCF and hands the result to
 :func:`write_model`, which merges it under the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` (the Franka Hand is
-dropped) and writes ``assets/robots/franka_fr3_<name>/fr3_<name>.xml``.
+dropped) into ``franka_fr3_<name>/fr3_<name>.xml``: a build intermediate kept in memory (:func:`emit`), from which the
+end effector model ``assets/robots/eef/<name>.xml`` is cut and written (``build_eef_mjcf.py``). The Tianji models are
+built from these the same way (:func:`source`); ``build_robot_models.py`` runs every build script.
 
 Conventions shared by all the built models:
 
@@ -245,11 +247,12 @@ def write_model(
     hand_childclass: str | None = None,
     comment: str = "",
     directory: str | None = None,
-) -> pathlib.Path:
-    """Merge ``hand_root`` (already posed on the flange) into the FR3 and write the combined MJCF.
+) -> list[pathlib.Path]:
+    """Merge ``hand_root`` (already posed on the flange) into the FR3 and :func:`emit` the combined model (the end
+    effector models cut from it are written; the combined model is kept in memory).
 
     Args:
-        name: model name, ``fr3_<name>``; the file goes to ``franka_fr3_<name>/fr3_<name>.xml``.
+        name: model name, ``fr3_<name>``; its place is ``franka_fr3_<name>/fr3_<name>.xml`` (not written).
         hand_root: the end effector's root body, posed in the ``fr3_link7`` frame by
             :func:`mount_transform` / :func:`gripper_mount`.
         hand_defaults: the hand's default elements (a class per hand).
@@ -303,11 +306,7 @@ def write_model(
         ET.SubElement(con, "exclude", body1=e[0], body2=e[1])
     hand_home = home if home is not None else " ".join(["0"] * n_hand_joints)
     ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=f"{FR3_HOME} {hand_home}".strip())
-    path = ROBOTS / (directory or f"franka_fr3_{name}") / f"fr3_{name}.xml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ET.indent(root, space="  ")
-    ET.ElementTree(root).write(path, encoding="unicode")
-    return path
+    return emit(root, f"{directory or f'franka_fr3_{name}'}/fr3_{name}.xml")
 
 
 def palm_frame(origin, x_palm, y_palm, z_palm) -> ET.Element:
@@ -347,3 +346,86 @@ def write_arm_model() -> pathlib.Path:
     ET.SubElement(ET.SubElement(root, "contact"), "exclude", body1="fr3_link0", body2="fr3_link1")
     ET.SubElement(ET.SubElement(root, "keyframe"), "key", name="home", qpos=FR3_HOME)
     return _write(root, ROBOTS / "franka_fr3_arm" / "fr3_arm.xml")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Merged models are build intermediates: kept in memory, never written. ``emit`` writes the end effector models cut from
+# them (``eef/``, ``scripts/build_eef_mjcf.py``); ``source`` gives a merged model to a later build step (the Tianji
+# models are built from the FR3 ones), building it on demand.
+# ---------------------------------------------------------------------------------------------------------------------
+
+#: Merged models built in this process, by their place under ``assets/robots`` (``franka_fr3_wuji/fr3_wuji.xml``).
+BUILT: dict[str, ET.Element] = {}
+#: Models that are sources on disk, not built (no build script makes them).
+SOURCE_FILES = (
+    "franka_fr3_hand/fr3_hand.xml",
+    "franka_fr3_robotiq_2f85/fr3_robotiq_2f85.xml",
+    "tianji_marvin_ccs_696/tianji_marvin_CCS_real_limit_wuji.xml",
+)
+
+
+def emit(root: ET.Element, rel: str) -> list[pathlib.Path]:
+    """Keep the merged model ``rel`` in memory and write the end effector models cut from it.
+
+    The model is serialized and parsed back, as writing and reading the file did (comments and whitespace go).
+    """
+    import build_eef_mjcf
+
+    ET.indent(root, space="  ")
+    BUILT[rel] = ET.fromstring(ET.tostring(root, encoding="unicode"))
+    return build_eef_mjcf.emit_eef(BUILT[rel], rel)
+
+
+def _builders() -> dict[str, tuple[str, str, tuple]]:
+    """``{merged model: (build script module, function, args)}``."""
+    out = {}
+    for hand in ("wuji", "umi", "aloha", "dexee"):
+        out[f"franka_fr3_{hand}/fr3_{hand}.xml"] = (f"build_fr3_{hand}_mjcf", "build", ())
+    for hand in ("shadow", "aero", "leap_v1"):
+        out[f"franka_fr3_{hand}/fr3_{hand}.xml"] = (f"build_fr3_{hand}_mjcf", "build", ("right",))
+        out[f"franka_fr3_{hand}/fr3_{hand}_left.xml"] = (f"build_fr3_{hand}_mjcf", "build", ("left",))
+    for hand in ("allegro", "sharpa", "dex3", "wuji2"):
+        for side in ("left", "right"):
+            out[f"franka_fr3_{hand}/fr3_{hand}_{side}.xml"] = (f"build_fr3_{hand}_mjcf", "build", (side,))
+    for side in ("left", "right"):
+        out[f"franka_fr3_leap/fr3_leap_{side}.xml"] = ("build_fr3_leap_mjcf", "build_arm", (side,))
+    for hand in ("aero", "dex3", "hand", "leap", "leap_v1", "robotiq", "shadow", "shadow4f", "sharpa", "umi", "wuji2"):
+        out[f"tianji_marvin_{hand}/tianji_{hand}.xml"] = ("build_tianji_hand_mjcf", "build", (hand,))
+    return out
+
+
+def source(rel: str) -> ET.Element:
+    """A copy of the merged (or source) model ``rel``: built in this process, built now, or a source file."""
+    if rel in SOURCE_FILES:
+        return ET.parse(ROBOTS / rel).getroot()
+    if rel not in BUILT:
+        import importlib
+
+        builders = _builders()
+        if rel not in builders:
+            raise KeyError(f"no build step makes {rel}")
+        module, func, args = builders[rel]
+        getattr(importlib.import_module(module), func)(*args)
+    return copy.deepcopy(BUILT[rel])
+
+
+def compile_tree(root: ET.Element, rel: str):
+    """Compile ``root`` with MuJoCo as if it were the file ``rel`` (a temporary file beside that place, for the
+    relative asset paths): ``(MjModel, MjData)`` at ``qpos0`` with its kinematics computed."""
+    import mujoco
+
+    path = ROBOTS / rel
+    tmp = path.with_name(f".{path.stem}.build.xml")
+    made_dir = not tmp.parent.exists()
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(root).write(tmp, encoding="unicode")
+    try:
+        m = mujoco.MjModel.from_xml_path(str(tmp))
+    finally:
+        tmp.unlink()
+        if made_dir:
+            tmp.parent.rmdir()
+    d = mujoco.MjData(m)
+    d.qpos[:] = m.qpos0
+    mujoco.mj_kinematics(m, d)
+    return m, d

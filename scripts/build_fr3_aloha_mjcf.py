@@ -1,6 +1,7 @@
 """Build the FR3 + ALOHA (ViperX) gripper MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_aloha/fr3_aloha.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_aloha/fr3_aloha.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/aloha.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the parallel gripper of the ALOHA bimanual platform (``aloha/aloha.xml``, mujoco_menagerie ``aloha``,
 BSD 3-Clause (Trossen Robotics), pinned in ``aloha/SOURCE.txt``). Only the gripper of the right ViperX arm is
 kept: ``aloha/assets`` ships just the meshes it uses.

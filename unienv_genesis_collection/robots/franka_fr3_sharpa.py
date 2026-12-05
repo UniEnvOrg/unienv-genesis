@@ -14,8 +14,9 @@ Default ``"combined"`` controller:
   - ``"hand"``: ``joint_position``, the 22 joints (:data:`HAND_JOINT_NAMES`), the model's position gains.
 
 Visual fidelity: ``visual_fidelity="high"`` draws the hand with Sharpa's textured high-fidelity meshes (the variant
-``scripts/build_sharpa_hifi_mjcf.py`` builds). Physics always uses the standard model: links, joints, collision geoms
-and mass properties are the same in both, so only what cameras see differs.
+``eef/sharpa_hifi_<side>.xml`` that ``scripts/build_sharpa_hifi_mjcf.py`` builds locally). Physics always uses the
+standard model: links, joints, collision geoms and mass properties are the same in both, so only what cameras see
+differs.
 
 MJCF sources: mujoco_menagerie ``franka_fr3`` and ``sharpa_wave`` (both Apache 2.0); the high-fidelity visuals are from
 sharpa-robotics/sharpa-urdf-usd-xml (Apache 2.0).
@@ -43,29 +44,6 @@ from unienv_genesis_collection.robots.hands.sharpa import (  # the hand's descri
 )
 ARM_JOINT_NAMES = [f"fr3_joint{i}" for i in range(1, 8)]
 #: How a Sharpa hand is drawn: ``"low"``, the simplified model's meshes, or ``"high"``, Sharpa's textured meshes.
-VISUAL_FIDELITIES = ("low", "high")
-
-
-def sharpa_description_file(directory: str, stem: str, visual_fidelity: str = "low") -> str:
-    """The MJCF ``robots/<directory>/<stem>.xml`` of a model that carries a Sharpa hand, at a visual fidelity.
-
-    ``"high"`` is the variant ``scripts/build_sharpa_hifi_mjcf.py`` writes beside it (``<stem>_hifi.xml``): the same
-    links, joints, collision geoms and mass properties, drawn with Sharpa's textured high-fidelity meshes. It is built
-    locally, not downloaded.
-    """
-    if visual_fidelity not in VISUAL_FIDELITIES:
-        raise ValueError(f"visual_fidelity must be one of {VISUAL_FIDELITIES}, got {visual_fidelity!r}")
-    if visual_fidelity == "low":
-        return str(get_asset_path("robots", directory, f"{stem}.xml"))
-    try:
-        return str(get_asset_path("robots", directory, f"{stem}_hifi.xml", download=False))
-    except FileNotFoundError as e:
-        raise FileNotFoundError(
-            f"{e} The high-fidelity Sharpa visuals are built locally: run "
-            "`python scripts/build_sharpa_hifi_mjcf.py --source <checkout of sharpa-robotics/sharpa-urdf-usd-xml>`."
-        ) from None
-
-
 HOME_JOINT_POSITIONS = torch.cat([ARM_HOME_JOINT_POSITIONS, HAND_HOME_JOINT_POSITIONS])
 
 _DEFAULT_SUB_CONTROLLERS = {

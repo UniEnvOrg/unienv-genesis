@@ -1,6 +1,7 @@
 """Build the FR3 + LEAP Hand (v1) MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_leap_v1/fr3_leap_v1.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka
+Builds ``franka_fr3_leap_v1/fr3_leap_v1.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/leap_v1.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka
 Hand replaced by the LEAP Hand (``leap_hand/right_hand.xml``, mujoco_menagerie ``leap_hand``, MIT, pinned in
 ``leap_hand/SOURCE.txt``). This is the first-generation LEAP Hand; the v2 Adv hand this collection already has
 (``franka_fr3_leap``) is a different model.

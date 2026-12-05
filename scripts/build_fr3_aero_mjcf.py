@@ -1,6 +1,7 @@
 """Build the FR3 + Tetheria Aero Hand MJCF from the mujoco_menagerie model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_aero/fr3_aero.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_aero/fr3_aero.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/aero.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the Tetheria Aero Hand Open (``tetheria_aero_hand_open/right_hand.xml``, mujoco_menagerie
 ``tetheria_aero_hand_open``, Apache 2.0, pinned in ``tetheria_aero_hand_open/SOURCE.txt``).
 

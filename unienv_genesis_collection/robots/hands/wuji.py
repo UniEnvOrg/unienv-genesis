@@ -1,8 +1,7 @@
 """The Wuji five-finger hand (right hand) as an end effector.
 
-Mounted by the back of its palm, its palm facing out of the flange (``scripts/build_fr3_wuji_mjcf.py`` builds the
-merged ``franka_fr3_wuji/fr3_wuji.xml`` from ``wuji_hand/right.xml``; ``scripts/build_eef_mjcf.py`` cuts the hand
-out of it, ``eef/wuji.xml``).
+Mounted by the back of its palm, its palm facing out of the flange (``scripts/build_fr3_wuji_mjcf.py`` builds
+``eef/wuji.xml`` from ``wuji_hand/right.xml``).
 
 20 joints, each driven: per finger (thumb, index, middle, ring, pinky) joint1 (MCP flexion), joint2 (MCP abduction),
 joint3 (PIP), joint4 (DIP). No coupled joints. The source model drives every joint with a 0.5 N m / rad position

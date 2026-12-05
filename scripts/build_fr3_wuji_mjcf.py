@@ -1,6 +1,7 @@
 """Build the FR3 + Wuji hand MJCF from the model in ``unienv_genesis_collection/assets``.
 
-Writes ``franka_fr3_wuji/fr3_wuji.xml``: the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
+Builds ``franka_fr3_wuji/fr3_wuji.xml`` (in memory, ``_fr3_eef_mjcf.emit``, which writes its end effector
+``eef/wuji.xml``): the FR3 arm of ``franka_fr3_hand/fr3_hand.xml`` with its Franka Hand
 replaced by the Wuji five-finger hand (``wuji_hand/right.xml``, the hand already used on the Tianji robot in
 ``tianji_marvin_wuji.py``).
 
