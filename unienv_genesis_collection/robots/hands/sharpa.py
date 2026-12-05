@@ -37,14 +37,30 @@ HAND_SUB_CONTROLLER = {
 _MODELS = {"right": "sharpa_right", "left": "sharpa_left"}
 
 
-def part(side: str = "right") -> RobotPart:
+def part(side: str = "right", visual_fidelity: str = "low") -> RobotPart:
     """The Sharpa Wave hand alone: ``eef/sharpa_right.xml`` (right) or ``eef/sharpa_left.xml`` (left).
 
-    Sub-controller ``"hand"``, reset to :data:`HAND_HOME_JOINT_POSITIONS`; frame ``"eef"``
+    ``visual_fidelity="high"``: ``eef/sharpa_hifi_<side>.xml``, drawn with Sharpa's textured high-fidelity meshes, the
+    same physics; built locally (``scripts/build_sharpa_hifi_mjcf.py``, then ``scripts/build_eef_mjcf.py``), not
+    downloaded. Sub-controller ``"hand"``, reset to :data:`HAND_HOME_JOINT_POSITIONS`; frame ``"eef"``
     (:data:`PALM_LINK_NAME`) is what the arm's end-effector controller targets.
     """
+    check_side(side)
+    if visual_fidelity not in ("low", "high"):
+        raise ValueError(f"visual_fidelity must be 'low' or 'high', got {visual_fidelity!r}")
+    if visual_fidelity == "high":
+        from unienv_genesis_collection.asset_path import get_asset_path
+
+        try:
+            get_asset_path("robots", "eef", f"sharpa_hifi_{side}.xml", download=False)
+        except FileNotFoundError as e:
+            raise FileNotFoundError(
+                f"{e} The high-fidelity Sharpa visuals are built locally: run "
+                "`python scripts/build_sharpa_hifi_mjcf.py --source <checkout of sharpa-robotics/sharpa-urdf-usd-xml>` "
+                "and then `python scripts/build_eef_mjcf.py`."
+            ) from None
     return eef_part(
-        _MODELS[check_side(side)],
+        f"sharpa_hifi_{side}" if visual_fidelity == "high" else _MODELS[side],
         {"hand": HAND_SUB_CONTROLLER},
         home=HAND_HOME_JOINT_POSITIONS,
         joint_names=HAND_JOINT_NAMES,

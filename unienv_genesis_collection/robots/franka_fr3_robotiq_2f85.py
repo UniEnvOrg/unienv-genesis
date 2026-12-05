@@ -7,6 +7,7 @@ MJCF sources (Apache 2.0):
 
 import torch
 
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
 from unienv_genesis.nodes.entities.robot_node import RobotKeyframe, RobotDescriptionNode
 from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
@@ -103,53 +104,20 @@ _DEFAULT_SUB_CONTROLLERS = {
 }
 
 
-class FrankaFR3WithRobotiq2F85(RobotDescriptionNode):
+class FrankaFR3WithRobotiq2F85(FrankaFR3Assembly):
     """Franka Research FR3 7-DOF arm with Robotiq 2F-85 gripper.
 
-    The arm MJCF comes from the mujoco_menagerie ``franka_fr3`` model; the
-    gripper comes from the mujoco_menagerie ``robotiq_2f85_v4`` model.
-    They are combined in ``assets/robots/franka_fr3_robotiq_2f85/fr3_robotiq_2f85.xml``.
-
-    Default controller is ``"combined"``:
-      - ``"arm"``     sub-controller: ``eef_pose`` (IK-based end-effector
-        control of the flange, ``g_base``)
-      - ``"gripper"`` sub-controller: ``mimic_joint_position`` (single scalar)
-
-    Gripper action convention::
-
-        -1  ->  fully open  (driver joints at 0 rad)
-        +1  ->  fully closed (driver joints at 0.9 rad)
+    Assembled at run time: the FR3 arm (``robots.arms.franka_fr3``) with ``robots.hands.robotiq_2f85.part()`` on its
+    flange. Sub-controllers ``"arm"`` (``eef_pose`` on the gripper's ``"eef"`` frame) and ``"gripper"``; entities
+    ``name`` (the arm) and ``f"{name}_gripper"``.
 
     Args:
         world: GenesisWorld instance
-        name: Name for the robot entity
-        pos: Base position (x, y, z)
-        quat: Base orientation quaternion (w, x, y, z)
-        controller_type: Controller mode. Defaults to ``"combined"``.
-        **controller_kwargs: Forwarded to the controller. For the default
-            ``"combined"`` controller, pass ``sub_controllers=...`` to override
-            the arm/gripper configuration.
-
-    Example::
-
-        from unienv_genesis import GenesisWorld
-        from unienv_genesis_collection.robots.franka_fr3_robotiq_2f85 import (
-            FrankaFR3WithRobotiq2F85,
-        )
-
-        world = GenesisWorld()
-        robot = FrankaFR3WithRobotiq2F85(world, name="franka")
-
-        # Action dict expected by the default combined controller:
-        # {
-        #   "arm":     <eef_pose action tensor>,
-        #   "gripper": tensor([-1.0])   # open
-        # }
+        name: The robot's name
+        pos, quat: Base pose
+        **kwargs: Forwarded to :class:`FrankaFR3Assembly` (``arm=``, ``sub_controllers=``, shared controller
+            options such as ``gravity_compensation=True``).
     """
-
-    keyframes = {
-        "reset": RobotKeyframe(joint_position=HOME_JOINT_POSITIONS),
-    }
 
     def __init__(
         self,
@@ -157,36 +125,11 @@ class FrankaFR3WithRobotiq2F85(RobotDescriptionNode):
         name: str = "franka",
         pos: tuple = None,
         quat: tuple = None,
-        controller_type: CONTROL_MODE_T = "combined",
-        **controller_kwargs,
+        **kwargs,
     ):
-        if controller_type == "combined" and "sub_controllers" not in controller_kwargs:
-            controller_kwargs["sub_controllers"] = _DEFAULT_SUB_CONTROLLERS
-        if controller_type == "eef_pose" and "target_link" not in controller_kwargs:
-            controller_kwargs["target_link"] = LinkAttachment(link_name=EE_LINK_NAME)
+        from unienv_genesis_collection.robots.hands import robotiq_2f85 as _hand
 
-        # The MJCF references meshes in sibling asset directories
-        # (``../franka_fr3/assets/`` and ``../robotiq_assets/``). ``get_asset_path``
-        # only downloads the single requested description file, so the mesh
-        # subtrees must be pre-fetched explicitly for Genesis to resolve the
-        # relative mesh paths during MJCF parsing.
-        get_asset_path("robots", "franka_fr3")
-        get_asset_path("robots", "robotiq_assets")
-
-        super().__init__(
-            world=world,
-            description_file=str(get_asset_path(
-                "robots", "franka_fr3_robotiq_2f85",
-                "fr3_robotiq_2f85.xml",
-            )),
-            name=name,
-            keyframes=self.keyframes,
-            fix_root=True,
-            pos=pos,
-            quat=quat,
-            controller_type=controller_type,
-            **controller_kwargs,
-        )
+        super().__init__(world, _hand.part(), name=name, pos=pos, quat=quat, eef_name="gripper", **kwargs)
 
     def get_droid_gripper_cam_options(
         self,
@@ -210,7 +153,7 @@ class FrankaFR3WithRobotiq2F85(RobotDescriptionNode):
             resolution,
             pos=pos,
             quat=quat,
-            attach=AttachFromName(self.name, "g_base"),
+            attach=AttachFromName(self.entity_name("gripper"), "g_base"),
             near=kwargs.pop("near", 0.01),
             **kwargs
         )

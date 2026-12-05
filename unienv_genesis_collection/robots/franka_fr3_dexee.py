@@ -22,6 +22,7 @@ MJCF source: mujoco_menagerie ``shadow_dexee`` (Apache 2.0), pinned in ``shadow_
 
 import torch
 
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
 from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
 from unienv_genesis.nodes.entities.robot_node import RobotDescriptionNode, RobotKeyframe
@@ -55,19 +56,20 @@ _DEFAULT_SUB_CONTROLLERS = {
 }
 
 
-class FrankaFR3WithDexee(RobotDescriptionNode):
+class FrankaFR3WithDexee(FrankaFR3Assembly):
     """Franka Research FR3 7-DOF arm with a 12-DOF Shadow DEX-EE hand.
+
+    Assembled at run time: the FR3 arm (``robots.arms.franka_fr3``) with ``robots.hands.dexee.part()`` on its flange.
+    Sub-controllers ``"arm"`` (``eef_pose`` on the hand's ``"eef"`` frame) and ``"hand"``; entities ``name`` (the arm)
+    and ``f"{name}_hand"``.
 
     Args:
         world: GenesisWorld instance
-        name: Name for the robot entity
-        pos: Base position (x, y, z)
-        quat: Base orientation quaternion (w, x, y, z)
-        controller_type: Controller mode. Defaults to ``"combined"``.
-        **controller_kwargs: Forwarded to the controller; ``sub_controllers=...`` overrides the defaults.
+        name: The robot's name
+        pos, quat: Base pose
+        **kwargs: Forwarded to :class:`FrankaFR3Assembly` (``arm=``, ``sub_controllers=``, shared controller
+            options such as ``gravity_compensation=True``).
     """
-
-    keyframes = {"reset": RobotKeyframe(joint_position=HOME_JOINT_POSITIONS, joint_names=ARM_JOINT_NAMES + HAND_JOINT_NAMES)}
 
     def __init__(
         self,
@@ -75,19 +77,8 @@ class FrankaFR3WithDexee(RobotDescriptionNode):
         name: str = "franka_dexee",
         pos: tuple = None,
         quat: tuple = None,
-        controller_type: CONTROL_MODE_T = "combined",
-        **controller_kwargs,
+        **kwargs,
     ):
-        if controller_type == "combined" and "sub_controllers" not in controller_kwargs:
-            controller_kwargs["sub_controllers"] = _DEFAULT_SUB_CONTROLLERS
-        super().__init__(
-            world=world,
-            description_file=str(get_asset_path("robots", "franka_fr3_dexee", "fr3_dexee.xml")),
-            name=name,
-            keyframes=self.keyframes,
-            fix_root=True,
-            pos=pos,
-            quat=quat,
-            controller_type=controller_type,
-            **controller_kwargs,
-        )
+        from unienv_genesis_collection.robots.hands import dexee as _hand
+
+        super().__init__(world, _hand.part(), name=name, pos=pos, quat=quat, eef_name="hand", **kwargs)

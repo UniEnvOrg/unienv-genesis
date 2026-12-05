@@ -228,14 +228,15 @@ def test_fr3_robotiq_tip_frame_is_flange_plus_offset():
     env.reset(seed=0, reload=True)
 
     arm, gripper = robot.controller["arm"], robot.controller["gripper"]
-    assert arm.eef_offset_pos is None  # the controller's EEF is g_base itself
     tip = tip_frame_controller(arm, gripper)
     assert isinstance(tip, TipFrameEEFController)
 
-    link = robot.entity.get_link("g_base")
+    # The gripper is an entity of its own; the arm's EEF is g_base (fr3_link7 plus g_base's fixed offset).
+    link = robot.part_entities["gripper"].get_link("g_base")
     link_pos, link_quat = link.get_pos(), link.get_quat()
     flange_pos, flange_quat = arm.get_eef_pose_absolute()
     assert torch.allclose(flange_pos, link_pos, atol=1e-5)
+    assert torch.allclose(flange_quat, link_quat, atol=1e-5)
 
     tip_pos, tip_quat = tip.get_eef_pose_absolute()
     rotation = gs.utils.geom.quat_to_R(link_quat.cpu().numpy())

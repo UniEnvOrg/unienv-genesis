@@ -23,6 +23,7 @@ sharpa-robotics/sharpa-urdf-usd-xml (Apache 2.0).
 
 import torch
 
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
 from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
 from unienv_genesis.nodes.entities.robot_node import RobotDescriptionNode, RobotKeyframe
@@ -78,22 +79,22 @@ _DEFAULT_SUB_CONTROLLERS = {
 }
 
 
-class FrankaFR3WithSharpa(RobotDescriptionNode):
+class FrankaFR3WithSharpa(FrankaFR3Assembly):
     """Franka Research FR3 7-DOF arm with a 22-DOF Sharpa Wave hand.
+
+    Assembled at run time: the FR3 arm (``robots.arms.franka_fr3``) with ``robots.hands.sharpa.part()`` on its flange.
+    Sub-controllers ``"arm"`` (``eef_pose`` on the hand's ``"eef"`` frame) and ``"hand"``; entities ``name`` (the arm)
+    and ``f"{name}_hand"``.
 
     Args:
         world: GenesisWorld instance
-        side: ``"left"`` or ``"right"``: which hand model is mounted.
-        name: Name for the robot entity
-        pos: Base position (x, y, z)
-        quat: Base orientation quaternion (w, x, y, z)
-        controller_type: Controller mode. Defaults to ``"combined"``.
-        visual_fidelity: ``"low"`` (default) or ``"high"``: how the hand is drawn (see the module docstring). The
-            physics is the same in both.
-        **controller_kwargs: Forwarded to the controller; ``sub_controllers=...`` overrides the defaults.
+        side: ``"right"`` or ``"left"``: which hand.
+        visual_fidelity: ``"low"`` or ``"high"`` (Sharpa's textured meshes, built locally; the same physics).
+        name: The robot's name
+        pos, quat: Base pose
+        **kwargs: Forwarded to :class:`FrankaFR3Assembly` (``arm=``, ``sub_controllers=``, shared controller
+            options such as ``gravity_compensation=True``).
     """
-
-    keyframes = {"reset": RobotKeyframe(joint_position=HOME_JOINT_POSITIONS, joint_names=ARM_JOINT_NAMES + HAND_JOINT_NAMES)}
 
     def __init__(
         self,
@@ -102,25 +103,14 @@ class FrankaFR3WithSharpa(RobotDescriptionNode):
         name: str = "franka_sharpa",
         pos: tuple = None,
         quat: tuple = None,
-        controller_type: CONTROL_MODE_T = "combined",
         *,
         visual_fidelity: str = "low",
-        **controller_kwargs,
+        **kwargs,
     ):
-        if side not in ("left", "right"):
-            raise ValueError(f"side must be 'left' or 'right', got {side!r}")
-        if controller_type == "combined" and "sub_controllers" not in controller_kwargs:
-            controller_kwargs["sub_controllers"] = _DEFAULT_SUB_CONTROLLERS
+        from unienv_genesis_collection.robots.hands import sharpa as _hand
+
         self.side = side
         self.visual_fidelity = visual_fidelity
         super().__init__(
-            world=world,
-            description_file=sharpa_description_file("franka_fr3_sharpa", f"fr3_sharpa_{side}", visual_fidelity),
-            name=name,
-            keyframes=self.keyframes,
-            fix_root=True,
-            pos=pos,
-            quat=quat,
-            controller_type=controller_type,
-            **controller_kwargs,
+            world, _hand.part(side, visual_fidelity), name=name, pos=pos, quat=quat, eef_name="hand", **kwargs
         )

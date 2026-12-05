@@ -8,7 +8,7 @@ MJCF source (Apache 2.0): https://github.com/google-deepmind/mujoco_menagerie/tr
 """
 
 import math
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import torch
 
@@ -74,17 +74,20 @@ class FrankaFR3Assembly(RobotAssemblyNode):
     """The FR3 arm with an end effector part (``robots.hands``) mounted on its flange.
 
     The arm's ``"arm"`` sub-controller targets the end effector's ``"eef"`` frame (its palm frame), and the end
-    effector's own sub-controllers follow it, e.g. ``{"arm": ..., "hand": ...}`` as in the merged
-    ``FrankaFR3With<Hand>`` robots.
+    effector's own sub-controllers follow it, e.g. ``{"arm": ..., "hand": ...}``. Parts (and entities): ``"arm"``
+    (entity ``name``) and ``eef_name`` (entity ``f"{name}_{eef_name}"``).
 
     Args:
         world: GenesisWorld instance
         eef: The end effector part, e.g. ``robots.hands.wuji.part()`` or ``robots.hands.get_part("shadow", "left")``.
-        name: The robot's name (the arm's entity; the end effector is ``f"{name}_{eef_name}"``).
+        name: The robot's name.
         pos, quat: Base pose.
         eef_name: The end effector's part name.
-        **arm_controller_kwargs: Overrides of the arm's sub-controller config, over the end effector's
-            ``parent_overrides["arm"]`` (by default ``target_link`` is the end effector's ``"eef"`` frame).
+        arm: Overrides of the arm's sub-controller config, over the end effector's ``parent_overrides["arm"]`` (by
+            default ``target_link`` is the end effector's ``"eef"`` frame; ``target_link=None``: none).
+        sub_controllers: ``{name: config}`` replacing default sub-controllers by name (``"arm"`` drives the arm, any
+            other the end effector, unless the config names its ``"part"``).
+        **shared_controller_kwargs: Options given to every sub-controller (e.g. ``gravity_compensation=True``).
     """
 
     def __init__(
@@ -95,16 +98,36 @@ class FrankaFR3Assembly(RobotAssemblyNode):
         pos: Optional[tuple] = None,
         quat: Optional[tuple] = None,
         eef_name: str = "hand",
-        **arm_controller_kwargs,
+        *,
+        arm: Optional[Dict[str, Any]] = None,
+        sub_controllers: Optional[Dict[str, Dict[str, Any]]] = None,
+        control_timestep: Optional[float] = None,
+        update_timestep: Optional[float] = None,
+        **shared_controller_kwargs,
     ):
-        arm_controller_kwargs = {**eef.parent_overrides.get("arm", {}), **arm_controller_kwargs}
-        if "target_link" not in arm_controller_kwargs and "eef" in eef.frames:
-            arm_controller_kwargs["target_link"] = PartLink.of_frame(eef_name, eef.frames["eef"])
+        arm = {**eef.parent_overrides.get("arm", {}), **(arm or {})}
+        if "target_link" not in arm and "eef" in eef.frames:
+            arm["target_link"] = PartLink.of_frame(eef_name, eef.frames["eef"])
+        parts = {"arm": fr3_arm_part(**arm), eef_name: eef}
+        configs = {
+            key: {**cfg, "part": part_name}
+            for part_name, part in parts.items()
+            for key, cfg in part.sub_controllers.items()
+        }
+        for key, cfg in (sub_controllers or {}).items():
+            cfg = {**cfg, "part": cfg.get("part", "arm" if key == "arm" else eef_name)}
+            if key == "arm" and "target_link" not in cfg:
+                cfg["target_link"] = configs["arm"]["target_link"]  # the end effector's frame, unless given
+            configs[key] = cfg
         super().__init__(
             world,
-            parts={"arm": fr3_arm_part(**arm_controller_kwargs), eef_name: eef},
+            parts=parts,
             mounts=[PartMount(child=eef_name, parent="arm", parent_frame="flange")],
             name=name,
             pos=pos,
             quat=quat,
+            sub_controllers=configs,
+            control_timestep=control_timestep,
+            update_timestep=update_timestep,
+            **shared_controller_kwargs,
         )

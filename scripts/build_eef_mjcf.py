@@ -58,6 +58,9 @@ MODELS = {
     "franka_fr3_dex3/fr3_dex3_left.xml": "dex3_left",
     "franka_fr3_wuji2/fr3_wuji2_right.xml": "wuji2_right",
     "franka_fr3_wuji2/fr3_wuji2_left.xml": "wuji2_left",
+    # Built locally (when present): Sharpa drawn with its textured high-fidelity meshes (scripts/build_sharpa_hifi_mjcf.py).
+    "franka_fr3_sharpa/fr3_sharpa_right_hifi.xml": "sharpa_hifi_right",
+    "franka_fr3_sharpa/fr3_sharpa_left_hifi.xml": "sharpa_hifi_left",
 }
 #: merged Tianji Marvin model -> end effector name; each side's hand goes to ``eef/tianji_<name>_<side>.xml``. The
 #: Tianji carries its hands inline on ``Link7`` (``scripts/build_tianji_hand_mjcf.py``), so its end effector models are
@@ -295,7 +298,7 @@ if __name__ == "__main__":
                         f"and tianji_<name> for {sorted(TIANJI_MODELS.values())})")
     wanted = set(parser.parse_args().names)
     for merged, eef in MODELS.items():
-        if not wanted or eef in wanted:
+        if (not wanted or eef in wanted) and (ROBOTS / merged).exists():
             print(extract(merged, eef))
     for merged, eef in TIANJI_MODELS.items():
         if (not wanted or f"tianji_{eef}" in wanted) and (ROBOTS / merged).exists():
