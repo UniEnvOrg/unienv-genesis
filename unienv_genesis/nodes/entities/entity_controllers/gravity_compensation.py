@@ -23,7 +23,8 @@ class GravityFeedforward:
         revolute:  g_j = -g . (a_j x sum_l m_l (c_l - p_j))
         prismatic: g_j = -(sum_l m_l) (a_j . g)
 
-    Only the robot's own links are compensated; held / grasped objects are not.
+    The links compensated are those below the controlled joints, including the links of parts attached to the
+    entity (a hand on an arm); held / grasped objects are not.
 
     ``scale`` multiplies the torque written by :meth:`apply` (``1.0`` = exact
     compensation); a value off 1 models a real robot whose own compensation
@@ -59,9 +60,8 @@ class GravityFeedforward:
                 for d in joint.dofs_idx_local:
                     owner[d] = (link, joint)
 
-        joints_idx, is_revolute = [], []
-        mask = torch.zeros(len(self.dofs_idx_local), entity.n_links, dtype=gs.tc_float, device=gs.device)
-        for row, d in enumerate(self.dofs_idx_local):
+        joints_idx, is_revolute, rows = [], [], []
+        for d in self.dofs_idx_local:
             link, joint = owner[d]
             if joint.type not in (gs.JOINT_TYPE.REVOLUTE, gs.JOINT_TYPE.PRISMATIC):
                 raise ValueError(
@@ -70,23 +70,34 @@ class GravityFeedforward:
                 )
             joints_idx.append(joint.idx)
             is_revolute.append(joint.type == gs.JOINT_TYPE.REVOLUTE)
-            # link l is in the subtree when the joint's link is one of its ancestors (or itself)
-            for other in entity.links:
+            # link l is in the subtree when the joint's link is one of its ancestors (or itself). The subtree is
+            # taken over all of the solver's links: parts attached to this entity (``RigidEntity.attach``, e.g. a
+            # hand on an arm) hang below its links but are entities of their own.
+            subtree = set()
+            for other in solver.links:
                 i = other.idx
                 while i >= 0:
                     if i == link.idx:
-                        mask[row, other.idx_local] = 1.0
+                        subtree.add(other.idx)
                         break
                     i = solver.links[i].parent_idx
+            rows.append(subtree)
+        links_idx = sorted(set().union(*rows)) if rows else []
+        column = {idx: c for c, idx in enumerate(links_idx)}
+        mask = torch.zeros(len(rows), len(links_idx), dtype=gs.tc_float, device=gs.device)
+        for row, subtree in enumerate(rows):
+            for idx in subtree:
+                mask[row, column[idx]] = 1.0
         self._joints_idx = joints_idx
+        self._links_idx = links_idx
         self._is_revolute = torch.tensor(is_revolute, dtype=torch.bool, device=gs.device)
         self._subtree_mask = mask
 
     def torque(self) -> torch.Tensor:
         """Gravity torque ``g(q)``: ``(n_dofs,)``, or ``(n_envs, n_dofs)`` in a batched scene."""
-        entity, solver = self.entity, self.entity.solver
-        com = entity.get_links_pos(ref=gs.link_ref_frame.link_COM)         # (..., L, 3)
-        mass = entity.get_links_mass().to(com)                               # (L,) or (B, L)
+        solver = self.entity.solver
+        com = solver.get_links_pos(self._links_idx, ref=gs.link_ref_frame.link_COM)  # (..., L, 3)
+        mass = solver.get_links_mass(self._links_idx).to(com)                       # (L,) or (B, L)
         gravity = solver.get_gravity().to(com)[..., None, :]                 # (..., 1, 3)
         anchor = solver.get_joints_anchor_pos(self._joints_idx).to(com)      # (..., n, 3)
         axis = solver.get_joints_anchor_axis(self._joints_idx).to(com)       # (..., n, 3)

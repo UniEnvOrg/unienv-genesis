@@ -24,8 +24,8 @@ from unienv_genesis.nodes.entities.robot_node import RobotKeyframe
 from unienv_genesis_collection.asset_path import get_asset_path
 
 #: end effector -> its module in this package.
-HANDS = ("aero", "allegro", "aloha", "dexee", "franka_hand", "leap", "leap_v1", "robotiq_2f85", "shadow", "sharpa",
-         "umi", "wuji")
+HANDS = ("aero", "allegro", "aloha", "dex3", "dexee", "franka_hand", "leap", "leap_v1", "robotiq_2f85", "shadow",
+         "sharpa", "umi", "wuji", "wuji2")
 
 
 def get_part(hand: str, side: Optional[str] = None, **kwargs) -> RobotPart:
@@ -65,15 +65,22 @@ def eef_part(
     Args:
         model: the model name (``eef/<model>.xml``).
         sub_controllers: the end effector's sub-controllers (joints by name).
-        home: reset joint positions of ``joint_names`` (default: zeros).
+        home: reset joint positions of ``joint_names`` (default: zeros; ``"model"``: the model's ``home`` keyframe).
         joint_names: the joints ``home`` sets (default: every joint of the model, in model order).
         eef_frame: the frame the arm's end-effector controller targets (part frame ``"eef"``).
         parent_overrides: see :class:`RobotPart`.
     """
     path = get_asset_path("robots", "eef", f"{model}.xml")
     mount_pos, mount_quat = mjcf_mount_pose(path)
+    root = ET.parse(path).getroot()
+    model_joints = [j.get("name") for j in root.find("worldbody").iter("joint")]
     if joint_names is None:
-        joint_names = [j.get("name") for j in ET.parse(path).getroot().find("worldbody").iter("joint")]
+        joint_names = model_joints
+    if isinstance(home, str) and home == "model":  # the model's ``home`` keyframe (zeros without one)
+        key = root.find("keyframe")
+        q = [float(v) for v in key.find("key").get("qpos").split()] if key is not None else [0.0] * len(model_joints)
+        by_name = dict(zip(model_joints, q))
+        home = [by_name[j] for j in joint_names]
     home = torch.zeros(len(joint_names)) if home is None else torch.as_tensor(home, dtype=torch.float32)
     return RobotPart(
         description_file=path,

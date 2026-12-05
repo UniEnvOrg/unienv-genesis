@@ -93,7 +93,8 @@ class RobotPart:
             hand's ``"eef"`` (what an arm's end-effector controller targets).
         morph_kwargs: extra keyword arguments of the part's Genesis morph.
         mount_pos, mount_quat: the pose of the part's base link in the frame it is mounted on (the parent's
-            ``parent_frame``), e.g. a hand's pose on the flange. Identity by default.
+            ``parent_frame``), e.g. a hand's pose on the flange; for an unmounted part other than the root, its pose in
+            the robot's frame. Identity by default.
         parent_overrides: ``{sub-controller name: {option: value}}`` this part asks of the sub-controllers of the
             part it is mounted on, e.g. the arm gains a gripper was tuned with. Applied by robot classes that
             assemble a given arm with any end effector (``FrankaFR3Assembly``), under their explicit options.
@@ -110,7 +111,7 @@ class RobotPart:
 
 @dataclass(frozen=True)
 class PartMount:
-    """Mounts part ``child`` (at its ``mount_pos`` / ``mount_quat``) on the frame ``parent_frame`` of part ``parent``."""
+    """Mounts part ``child`` (at its ``mount_pos`` / ``mount_quat``) on frame ``parent_frame`` of part ``parent``."""
     child: str
     parent: str
     parent_frame: str = "flange"
@@ -204,21 +205,25 @@ class AssemblyController(CombinedController):
 class RobotAssemblyNode(RobotDescriptionNode):
     """A robot assembled from :class:`RobotPart` s mounted on each other (see the module docstring).
 
-    The root part (the first of :paramref:`parts`, the only one no :class:`PartMount` mounts) is placed at
-    ``pos`` / ``quat`` and keeps the node's ``name`` as its entity name; every other part is the entity
-    ``f"{name}_{part}"``, created right after its parent (Genesis requires attached entities to be created back to
-    back, parents first, which is why one node creates all of them). The kinematics and planning helpers of
-    :class:`RobotDescriptionNode` (``forward_kinematics``, ``solve_ik``, ``plan_path``) act on the root part.
+    The root part (the first of :paramref:`parts`, not mounted) is placed at ``pos`` / ``quat`` and keeps the node's
+    ``name`` as its entity name; every other part is the entity ``f"{name}_{part}"``, created right after its parent
+    (Genesis requires attached entities to be created back to back, parents first, which is why one node creates all
+    of them). A part no :class:`PartMount` mounts besides the root stands on its own at ``pos`` / ``quat`` composed with
+    its ``mount_pos`` / ``mount_quat`` (e.g. a second arm fixed next to the first: Genesis's IK does not work for an
+    entity attached below another entity's link, so an arm is better a root than mounted). The kinematics and planning
+    helpers of :class:`RobotDescriptionNode` (``forward_kinematics``, ``solve_ik``, ``plan_path``) act on the root part.
 
     Args:
         world: The Genesis world.
         parts: ``{part name: part}``, parents before their children.
-        mounts: how each non-root part is mounted.
+        mounts: how each mounted part is mounted.
         name: The robot's name (and its root part's entity name).
         pos, quat: The root part's base pose.
         sub_controllers: ``{name: config}`` replacing the parts' own sub-controllers; each config names its part
             under ``"part"``.
         fix_root: Whether the root part's base is fixed.
+        **shared_controller_kwargs: Options given to every sub-controller, under each one's own config (as a
+            ``CombinedController``'s shared keyword arguments), e.g. ``gravity_compensation=True``.
     """
 
     def __init__(
@@ -233,6 +238,7 @@ class RobotAssemblyNode(RobotDescriptionNode):
         control_timestep: Optional[float] = None,
         update_timestep: Optional[float] = None,
         fix_root: bool = True,
+        **shared_controller_kwargs,
     ):
         self.parts: Dict[str, RobotPart] = dict(parts)
         self.mounts: Dict[str, PartMount] = {}
@@ -253,9 +259,8 @@ class RobotAssemblyNode(RobotDescriptionNode):
                     f"part {mount.parent!r} has no frame {mount.parent_frame!r} (frames: "
                     f"{sorted(self.parts[mount.parent].frames)})"
                 )
-        roots = [p for p in order if p not in self.mounts]
-        if roots != order[:1]:
-            raise ValueError(f"exactly one part, the first, must be unmounted (unmounted parts: {roots})")
+        if order[0] in self.mounts:
+            raise ValueError(f"the first part, {order[0]!r}, is the root and cannot be mounted")
         self.root_part = order[0]
 
         if sub_controllers is None:
@@ -269,6 +274,7 @@ class RobotAssemblyNode(RobotDescriptionNode):
             if cfg.get("part") not in self.parts:
                 raise ValueError(f"sub-controller {key!r} must name its part under 'part' (one of {order})")
         self.sub_controller_configs = sub_controllers
+        self.shared_controller_kwargs = dict(shared_controller_kwargs)
         self.part_entities: Dict[str, gs_entities.RigidEntity] = {}
         self._resolved_targets: Dict[Tuple[str, str], LinkAttachment] = {}
 
@@ -295,12 +301,13 @@ class RobotAssemblyNode(RobotDescriptionNode):
         part = self.parts[part_name]
         file = str(part.description_file)
         kwargs: Dict[str, Any] = dict(part.morph_kwargs)
-        if part_name == self.root_part:
+        if part_name not in self.mounts:
+            # An unmounted part stands at the robot's pose composed with its own mount pose (its pose in the robot's
+            # frame; identity for the root part).
             fixed = self.fix_root
-            if self.pos is not None:
-                kwargs["pos"] = self.pos
-            if self.quat is not None:
-                kwargs["quat"] = self.quat
+            if any(v is not None for v in (self.pos, self.quat, part.mount_pos, part.mount_quat)):
+                pos, quat = _compose(*_as_pose(self.pos, self.quat), *_as_pose(part.mount_pos, part.mount_quat))
+                kwargs["pos"], kwargs["quat"] = tuple(pos.tolist()), tuple(quat.tolist())
         else:
             # A part loaded fixed to the world and then attached to a moving link must batch its fixed vertices.
             fixed = True
@@ -326,6 +333,12 @@ class RobotAssemblyNode(RobotDescriptionNode):
                 frame = self.parts[mount.parent].frames[mount.parent_frame]
                 parent = self.part_entities[mount.parent]
                 base = entity.links[0]
+                if base.n_dofs > 0:
+                    # Genesis's attach removes the base link's joints (as a floating root's).
+                    raise ValueError(
+                        f"part {part_name!r} ({part.description_file}): its base link {base.name!r} has a joint, which "
+                        f"an attach would remove. Give the file a jointless root body."
+                    )
                 pos, quat = _compose(*_as_pose(frame.pos, frame.quat), *_as_pose(part.mount_pos, part.mount_quat))
                 pos, quat = _compose(pos, quat, *_as_pose(base.desc.pos, base.desc.quat))
                 entity.attach(parent, frame.link_name, pos=pos.numpy(), quat=quat.numpy())
@@ -392,7 +405,7 @@ class RobotAssemblyNode(RobotDescriptionNode):
     def init_controller(self) -> AssemblyController:
         controllers, parts = {}, {}
         for key, cfg in self.sub_controller_configs.items():
-            cfg = dict(cfg)
+            cfg = {**self.shared_controller_kwargs, **cfg}
             part = cfg.pop("part")
             ctrl_class = CONTROL_MODE_MAP[cfg.pop("controller_type")]
             for attr in ("target_link", "base_frame"):

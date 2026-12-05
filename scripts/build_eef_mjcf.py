@@ -15,6 +15,10 @@ Genesis loads a root body that has a pose under an extra ``world`` link, which a
 body is written at the origin and its pose on the flange (:data:`_fr3_eef_mjcf.FLANGE`) as the custom numerics
 ``mount_pos`` / ``mount_quat`` (``(w, x, y, z)``).
 
+The Tianji Marvin's hands (:data:`TIANJI_MODELS`) are cut the same way from its merged models, per side: from under
+``Link7_L`` / ``Link7_R``, with the ``left_`` / ``right_`` prefix dropped from their names (each hand is an entity of its
+own), and their mount pose in ``Link7``'s frame.
+
 Run from the repository root:  python scripts/build_eef_mjcf.py [name ...]
 """
 
@@ -50,9 +54,25 @@ MODELS = {
     "franka_fr3_leap/fr3_leap_left.xml": "leap_left",
     "franka_fr3_sharpa/fr3_sharpa_right.xml": "sharpa_right",
     "franka_fr3_sharpa/fr3_sharpa_left.xml": "sharpa_left",
+    "franka_fr3_dex3/fr3_dex3_right.xml": "dex3_right",
+    "franka_fr3_dex3/fr3_dex3_left.xml": "dex3_left",
+    "franka_fr3_wuji2/fr3_wuji2_right.xml": "wuji2_right",
+    "franka_fr3_wuji2/fr3_wuji2_left.xml": "wuji2_left",
 }
-#: The arm's joints in the merged models (the first 7 entries of their ``home`` keyframe).
-N_ARM_QPOS = 7
+#: merged Tianji Marvin model -> end effector name; each side's hand goes to ``eef/tianji_<name>_<side>.xml``. The
+#: Tianji carries its hands inline on ``Link7`` (``scripts/build_tianji_hand_mjcf.py``), so its end effector models are
+#: cut from its own merged models, and their mount pose is in ``Link7_L`` / ``Link7_R``'s frame.
+TIANJI_MODELS = {
+    "tianji_marvin_ccs_696/tianji_marvin_CCS_real_limit_wuji.xml": "wuji",
+    **{f"tianji_marvin_{h}/tianji_{h}.xml": h for h in (
+        "aero", "dex3", "hand", "leap", "leap_v1", "robotiq", "shadow", "shadow4f", "sharpa", "umi", "wuji2")},
+    # Variants built locally (when present): Sharpa's high-fidelity visuals, Wuji 2 with closed IPC collision hulls.
+    "tianji_marvin_sharpa/tianji_sharpa_hifi.xml": "sharpa_hifi",
+    "tianji_marvin_wuji2/tianji_wuji2_fold.xml": "wuji2_fold",
+}
+TIANJI_SIDES = {"left": "Link7_L", "right": "Link7_R"}
+#: qpos entries per joint type.
+_NQ = {"free": 7, "ball": 4, "slide": 1, "hinge": 1}
 #: Elements that may name a body / joint / site / tendon / geom, by attribute.
 _REF_ATTRS = ("body", "body1", "body2", "joint", "joint1", "joint2", "site", "tendon", "tendon1", "tendon2",
               "geom", "geom1", "geom2", "objname", "jointinparent", "cranksite", "slidersite", "refsite")
@@ -83,16 +103,61 @@ def _resolve(path_dir: pathlib.Path, sub: str, file: str) -> str:
     return file if os.path.isabs(file) else os.path.normpath(os.path.join(path_dir, sub, file))
 
 
-def extract(merged_rel: str, name: str) -> pathlib.Path:
+def _home_by_joint(src: ET.Element) -> dict[str, list[str]]:
+    """``{joint: its qpos entries}`` of the model's ``home`` keyframe (joints in model order)."""
+    key = src.find("keyframe")
+    home = None if key is None else next((k for k in key if k.get("name") == "home"), None)
+    if home is None or not home.get("qpos"):
+        return {}
+    q, out, i = home.get("qpos").split(), {}, 0
+    for e in src.find("worldbody").iter():
+        if e.tag == "freejoint":
+            out[e.get("name")], i = q[i:i + 7], i + 7
+        elif e.tag == "joint":
+            n = _NQ[e.get("type") or "hinge"]
+            out[e.get("name")], i = q[i:i + n], i + n
+    return out
+
+
+def _local_T(el: ET.Element) -> np.ndarray:
+    """A body's pose in its parent: ``pos`` with ``quat`` / ``axisangle`` (:func:`T_of`) or ``xyaxes``."""
+    if el.get("euler") is not None or el.get("zaxis") is not None:
+        raise ValueError(f"body {el.get('name')!r}: euler / zaxis orientations are not supported")
+    T = T_of(el)
+    if el.get("xyaxes") is not None:
+        v = np.array([float(x) for x in el.get("xyaxes").split()])
+        x = v[:3] / np.linalg.norm(v[:3])
+        y = v[3:] - x * (x @ v[3:])
+        y /= np.linalg.norm(y)
+        T[:3, :3] = np.stack([x, y, np.cross(x, y)], axis=1)
+    return T
+
+
+def _strip_prefix(tree: ET.Element, prefix: str) -> None:
+    """Drop ``prefix`` from every name and reference in ``tree`` that has it (the Tianji's ``left_`` / ``right_``)."""
+    attrs = ("name", "joint", "joint1", "joint2", "body1", "body2", "mesh", "material", "texture", "site", "tendon",
+             "class", "childclass", "target", "objname", "geom", "geom1", "geom2", "hfield")
+    for e in tree.iter():
+        for a in attrs:
+            v = e.get(a)
+            if v is not None and v.startswith(prefix):
+                e.set(a, v[len(prefix):])
+
+
+def extract(merged_rel: str, name: str, wrist: str = "fr3_link7", frame: np.ndarray = FLANGE,
+            strip: str | None = None) -> pathlib.Path:
+    """Write ``eef/<name>.xml``: the end effector under ``wrist`` in ``merged_rel``, its mount pose in ``frame`` (the
+    interface frame in ``wrist``'s frame), ``strip`` removed from its names."""
     src_path = ROBOTS / merged_rel
     src = ET.parse(src_path).getroot()
     world = src.find("worldbody")
     parent_of = {c: p for p in world.iter() for c in p}
-    link7 = next(b for b in world.iter("body") if b.get("name") == "fr3_link7")
+    link7 = next(b for b in world.iter("body") if b.get("name") == wrist)
     roots = [b for b in link7 if b.tag == "body"]
     if len(roots) != 1:
-        raise ValueError(f"{merged_rel}: expected one end effector body under fr3_link7, found {len(roots)}")
+        raise ValueError(f"{merged_rel}: expected one end effector body under {wrist}, found {len(roots)}")
     root = copy.deepcopy(roots[0])
+    home_q = _home_by_joint(src)
 
     # The class the root body inherits in the merged model: the nearest childclass above it.
     inherited, e = None, link7
@@ -131,7 +196,7 @@ def extract(merged_rel: str, name: str) -> pathlib.Path:
     default_at = len(out)
     eef_dir = ROBOTS / "eef"
 
-    mount = np.linalg.inv(FLANGE) @ T_of(root)
+    mount = np.linalg.inv(frame) @ _local_T(root)
     for attr in ("pos", "quat", "euler", "axisangle", "xyaxes", "zaxis"):
         root.attrib.pop(attr, None)
     ET.SubElement(out, "worldbody").append(root)
@@ -210,24 +275,29 @@ def extract(merged_rel: str, name: str) -> pathlib.Path:
             raise ValueError(f"{merged_rel}: assets {lost} not found")
 
 
-    key = src.find("keyframe")
-    if key is not None:
-        home = next((k for k in key if k.get("name") == "home"), None)
-        if home is not None and home.get("qpos"):
-            q = home.get("qpos").split()[N_ARM_QPOS:]
+    if home_q:
+        q = [v for j in joints for v in home_q[j]]
+        if q:
             ET.SubElement(ET.SubElement(out, "keyframe"), "key", name="home", qpos=" ".join(q))
 
     custom = ET.SubElement(out, "custom")
     custom.append(ET.Comment(" The root body's pose on the flange (+z out of the flange). "))
     ET.SubElement(custom, "numeric", name="mount_pos", data=fmt(mount[:3, 3]))
     ET.SubElement(custom, "numeric", name="mount_quat", data=fmt(quat_from_matrix(mount[:3, :3])))
+    if strip:
+        _strip_prefix(out, strip)
     return _write(out, eef_dir / f"{name}.xml")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("names", nargs="*", help=f"end effectors to write (default: all of {sorted(MODELS.values())})")
-    wanted = set(parser.parse_args().names) or set(MODELS.values())
+    parser.add_argument("names", nargs="*", help=f"end effectors to write (default: all of {sorted(MODELS.values())} "
+                        f"and tianji_<name> for {sorted(TIANJI_MODELS.values())})")
+    wanted = set(parser.parse_args().names)
     for merged, eef in MODELS.items():
-        if eef in wanted:
+        if not wanted or eef in wanted:
             print(extract(merged, eef))
+    for merged, eef in TIANJI_MODELS.items():
+        if (not wanted or f"tianji_{eef}" in wanted) and (ROBOTS / merged).exists():
+            for side, wrist in TIANJI_SIDES.items():
+                print(extract(merged, f"tianji_{eef}_{side}", wrist=wrist, frame=np.eye(4), strip=f"{side}_"))

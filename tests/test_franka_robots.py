@@ -288,9 +288,10 @@ def test_collection_robot_spaces_are_described(module_name, class_name):
     for sub_name, config in module._DEFAULT_SUB_CONTROLLERS.items():
         controller = robot.controller[sub_name]
         validate_metadata(controller.get_action_dict_space())
-        attachment = config.get("target_link")
-        if attachment is None:
+        if config.get("target_link") is None:
             continue
+        # As the built controller resolved it (an assembly resolves a link of another part to its own link + offset).
+        attachment = controller.target_link_attachment
         n_eef += 1
         expected = {"link": attachment.link_name}
         offset_pos = attachment.offset_pos

@@ -80,8 +80,9 @@ def test_pad_link_names_cover_contact_capable_links_only(side: str):
     names = _pad_names(side)
     # 5 fingers x links 2-4.
     assert len(names) == 15
+    # Each hand is an entity of its own: its links carry no side prefix.
     expected = {
-        f"{side}_finger{finger}_link{link}"
+        f"finger{finger}_link{link}"
         for finger in range(1, 6)
         for link in (2, 3, 4)
     }
