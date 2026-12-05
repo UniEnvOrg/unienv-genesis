@@ -18,12 +18,9 @@ MJCF sources: mujoco_menagerie ``franka_fr3`` (arm, Apache 2.0) and ``wonik_alle
 
 import torch
 
-from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
-from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
-from unienv_genesis.nodes.entities.robot_node import RobotDescriptionNode, RobotKeyframe
 from unienv_genesis.options.attach_option import LinkAttachment
-from unienv_genesis_collection.asset_path import get_asset_path
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis_collection.robots.franka_fr3_hand import ARM_HOME_JOINT_POSITIONS, DROID_FRANKA_ARM_IK_VEL_LIMIT
 from unienv_genesis_collection.robots.hands.allegro import (  # the hand's description, kept importable from here
     FINGERS,

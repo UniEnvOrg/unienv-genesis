@@ -23,7 +23,6 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-import genesis as gs
 import torch
 from genesis.engine import entities as gs_entities
 from genesis.engine.entities.rigid_entity import RigidLink
@@ -33,14 +32,12 @@ from xbarray.transformations.rotation_conversions.pytorch import (
     quaternion_multiply,
 )
 
-from unienv_interface.backends.pytorch import PyTorchArrayType
 from unienv_genesis.options.attach_option import LinkAttachment
-from unienv_genesis.utils.batch_dim_utils import get_batch_aware_shape
 from unienv_genesis.world.genesis_world import GenesisWorld
 from .entity_controllers import CONTROL_MODE_MAP
-from .entity_controllers.base import DiscreteEntityController, EntityController, resolve_joint_indexes
+from .entity_controllers.base import EntityController, resolve_joint_indexes
 from .entity_controllers.combined_controller import CombinedController
-from .robot_node import RobotDescriptionNode, RobotKeyframe
+from .robot_node import RobotDescriptionNode, RobotKeyframe, make_robot_morph
 
 __all__ = [
     "PartFrame",
@@ -168,10 +165,6 @@ class AssemblyController(CombinedController):
         for name, ctrl in self._sub_controllers.items():
             ctrl.entity = self._entity_of(self._parts[name])
 
-    def part_of(self, name: str) -> str:
-        """The part a sub-controller drives."""
-        return self._parts[name]
-
     @property
     def max_joint_pos_vel(self) -> Optional[torch.Tensor]:
         """The position rate limits of all the assembly's DOFs, ``([batch_size], n_dofs)``, the parts' DOFs in
@@ -179,25 +172,12 @@ class AssemblyController(CombinedController):
 
         ``None`` when a sub-controller is not a :class:`DiscreteEntityController` or has no limit.
         """
-        batch_size = self.world.batch_size
-        batched = batch_size is not None and batch_size > 0
         per_part = []
         for part in self._part_order:
-            entity = self._entity_of(part)
-            limit = torch.full(get_batch_aware_shape(batch_size, entity.n_dofs), float("inf"), device=self.world.device)
-            for name, ctrl in self._sub_controllers.items():
-                if self._parts[name] != part:
-                    continue
-                if not isinstance(ctrl, DiscreteEntityController):
-                    return None
-                v = ctrl.max_joint_pos_vel
-                if v is None:
-                    return None
-                idx = ctrl.joint_indexes if ctrl.joint_indexes is not None else list(range(entity.n_dofs))
-                if batched:
-                    limit[:, idx] = v.to(limit.device)
-                else:
-                    limit[idx] = v.to(limit.device)
+            controllers = [c for name, c in self._sub_controllers.items() if self._parts[name] == part]
+            limit = self._scatter_max_joint_pos_vel(controllers, self._entity_of(part).n_dofs)
+            if limit is None:
+                return None
             per_part.append(limit)
         return torch.cat(per_part, dim=-1)
 
@@ -219,8 +199,9 @@ class RobotAssemblyNode(RobotDescriptionNode):
         mounts: how each mounted part is mounted.
         name: The robot's name (and its root part's entity name).
         pos, quat: The root part's base pose.
-        sub_controllers: ``{name: config}`` replacing the parts' own sub-controllers; each config names its part
-            under ``"part"``.
+        sub_controllers: ``{name: config}`` replacing the parts' own sub-controllers of the same name (or adding
+            one, which names its part under ``"part"``). A replacement drives the part of the one it replaces and keeps
+            its ``target_link`` / ``base_frame`` unless it sets them (``None``: none).
         fix_root: Whether the root part's base is fixed.
         **shared_controller_kwargs: Options given to every sub-controller, under each one's own config (as a
             ``CombinedController``'s shared keyword arguments), e.g. ``gravity_compensation=True``.
@@ -263,17 +244,21 @@ class RobotAssemblyNode(RobotDescriptionNode):
             raise ValueError(f"the first part, {order[0]!r}, is the root and cannot be mounted")
         self.root_part = order[0]
 
-        if sub_controllers is None:
-            sub_controllers = {}
-            for part_name, part in self.parts.items():
-                for key, cfg in part.sub_controllers.items():
-                    if key in sub_controllers:
-                        raise ValueError(f"sub-controller name {key!r} is used by two parts")
-                    sub_controllers[key] = {**cfg, "part": part_name}
-        for key, cfg in sub_controllers.items():
+        configs: Dict[str, Dict[str, Any]] = {}
+        for part_name, part in self.parts.items():
+            for key, cfg in part.sub_controllers.items():
+                if key in configs:
+                    raise ValueError(f"sub-controller name {key!r} is used by two parts")
+                configs[key] = {**cfg, "part": part_name}
+        for key, cfg in (sub_controllers or {}).items():
+            default = configs.get(key, {})
+            # The links an override does not name stay the default's: they usually name another part's link.
+            kept = {k: default[k] for k in ("part", "target_link", "base_frame") if k in default and k not in cfg}
+            cfg = {**kept, **cfg}
             if cfg.get("part") not in self.parts:
                 raise ValueError(f"sub-controller {key!r} must name its part under 'part' (one of {order})")
-        self.sub_controller_configs = sub_controllers
+            configs[key] = cfg
+        self.sub_controller_configs = configs
         self.shared_controller_kwargs = dict(shared_controller_kwargs)
         self.part_entities: Dict[str, gs_entities.RigidEntity] = {}
         self._resolved_targets: Dict[Tuple[str, str], LinkAttachment] = {}
@@ -287,7 +272,6 @@ class RobotAssemblyNode(RobotDescriptionNode):
             fix_root=fix_root,
             pos=pos,
             quat=quat,
-            controller_type="combined",  # unused: init_controller builds an AssemblyController
         )
 
     # ------------------------------------------------------------------
@@ -299,7 +283,6 @@ class RobotAssemblyNode(RobotDescriptionNode):
 
     def _part_morph(self, part_name: str):
         part = self.parts[part_name]
-        file = str(part.description_file)
         kwargs: Dict[str, Any] = dict(part.morph_kwargs)
         if part_name not in self.mounts:
             # An unmounted part stands at the robot's pose composed with its own mount pose (its pose in the robot's
@@ -312,14 +295,7 @@ class RobotAssemblyNode(RobotDescriptionNode):
             # A part loaded fixed to the world and then attached to a moving link must batch its fixed vertices.
             fixed = True
             kwargs.setdefault("batch_fixed_verts", True)
-        base = os.path.basename(file)
-        if base.endswith(".urdf"):
-            return gs.morphs.URDF(file=file, fixed=fixed, **kwargs)
-        if base.endswith(".xml"):
-            return gs.morphs.MJCF(file=file, **kwargs)
-        if base.endswith((".usd", ".usda", ".usdc")):
-            return gs.morphs.USD(file=file, fixed=fixed, requires_jac_and_IK=True, **kwargs)
-        raise ValueError(f"Unsupported robot description file format: {file}")
+        return make_robot_morph(part.description_file, fixed=fixed, **kwargs)
 
     def reload(self, *, priority: int = 0, seed=None, mask=None, **kwargs) -> None:
         if priority != 50:

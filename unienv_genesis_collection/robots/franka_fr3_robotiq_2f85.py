@@ -7,14 +7,11 @@ MJCF sources (Apache 2.0):
 
 import torch
 
-from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
-from unienv_genesis.nodes.entities.robot_node import RobotKeyframe, RobotDescriptionNode
-from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
 from unienv_genesis.nodes.sensors.camera_node import CameraSensorNodeOptions
 from unienv_genesis.options.attach_option import AttachFromName, LinkAttachment
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis_collection.sensors.cameras.zed import get_zed_mini_camera_options, ZedSupportedResolution
-from unienv_genesis_collection.asset_path import get_asset_path
 from unienv_genesis_collection.robots.grasp_utils import make_is_grasping
 
 # Default home joint positions: FR3 arm (7 DOF) + Robotiq 2F-85 (6 passive joints, open)

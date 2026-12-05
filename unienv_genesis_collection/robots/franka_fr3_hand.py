@@ -7,12 +7,9 @@ MJCF sources (Apache 2.0):
 
 import torch
 
-from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis import GenesisWorld
-from unienv_genesis.nodes.entities.robot_node import RobotKeyframe, RobotDescriptionNode
-from unienv_genesis.nodes.entities.entity_controllers import CONTROL_MODE_T
 from unienv_genesis.options.attach_option import LinkAttachment
-from unienv_genesis_collection.asset_path import get_asset_path
+from unienv_genesis_collection.robots.arms.franka_fr3 import FrankaFR3Assembly
 from unienv_genesis_collection.robots.grasp_utils import make_is_grasping
 from unienv_genesis_collection.robots.arms.franka_fr3 import (  # the FR3 arm's constants, kept importable from here
     ARM_HOME_JOINT_POSITIONS,

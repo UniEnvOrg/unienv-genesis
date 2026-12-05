@@ -1,7 +1,7 @@
 """The Franka Research FR3 arm as a robot part, to mount end effectors on at run time.
 
-``franka_fr3_arm/fr3_arm.xml`` (``scripts/build_fr3_arm_mjcf.py``) is the arm of every merged ``franka_fr3_<name>``
-model without an end effector. End effectors are mounted on its :data:`FLANGE` frame (:class:`FrankaFR3Assembly`);
+``franka_fr3_arm/fr3_arm.xml`` (``scripts/build_fr3_arm_mjcf.py``) is the arm of ``franka_fr3_hand/fr3_hand.xml``
+without its Franka Hand. End effectors are mounted on its :data:`FLANGE` frame (:class:`FrankaFR3Assembly`);
 the end effectors' mountable models (``eef/<name>.xml``) are posed in that frame.
 
 MJCF source (Apache 2.0): https://github.com/google-deepmind/mujoco_menagerie/tree/main/franka_fr3
@@ -85,8 +85,8 @@ class FrankaFR3Assembly(RobotAssemblyNode):
         eef_name: The end effector's part name.
         arm: Overrides of the arm's sub-controller config, over the end effector's ``parent_overrides["arm"]`` (by
             default ``target_link`` is the end effector's ``"eef"`` frame; ``target_link=None``: none).
-        sub_controllers: ``{name: config}`` replacing default sub-controllers by name (``"arm"`` drives the arm, any
-            other the end effector, unless the config names its ``"part"``).
+        sub_controllers: ``{name: config}`` replacing default sub-controllers by name (see
+            :class:`RobotAssemblyNode`).
         **shared_controller_kwargs: Options given to every sub-controller (e.g. ``gravity_compensation=True``).
     """
 
@@ -108,25 +108,14 @@ class FrankaFR3Assembly(RobotAssemblyNode):
         arm = {**eef.parent_overrides.get("arm", {}), **(arm or {})}
         if "target_link" not in arm and "eef" in eef.frames:
             arm["target_link"] = PartLink.of_frame(eef_name, eef.frames["eef"])
-        parts = {"arm": fr3_arm_part(**arm), eef_name: eef}
-        configs = {
-            key: {**cfg, "part": part_name}
-            for part_name, part in parts.items()
-            for key, cfg in part.sub_controllers.items()
-        }
-        for key, cfg in (sub_controllers or {}).items():
-            cfg = {**cfg, "part": cfg.get("part", "arm" if key == "arm" else eef_name)}
-            if key == "arm" and "target_link" not in cfg:
-                cfg["target_link"] = configs["arm"]["target_link"]  # the end effector's frame, unless given
-            configs[key] = cfg
         super().__init__(
             world,
-            parts=parts,
+            parts={"arm": fr3_arm_part(**arm), eef_name: eef},
             mounts=[PartMount(child=eef_name, parent="arm", parent_frame="flange")],
             name=name,
             pos=pos,
             quat=quat,
-            sub_controllers=configs,
+            sub_controllers=sub_controllers,
             control_timestep=control_timestep,
             update_timestep=update_timestep,
             **shared_controller_kwargs,

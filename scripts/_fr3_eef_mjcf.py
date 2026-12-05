@@ -45,7 +45,9 @@ ADAPTER = 0.005
 #: plane, +z out of the flange, +x along the Franka Hand's x axis (``fr3_link7`` x turned -45 deg about z), +y along
 #: the Franka Hand's y axis. The mountable end effector models (``scripts/build_eef_mjcf.py``) give their pose in it.
 FLANGE = np.eye(4)
-FLANGE[:3, :3] = np.stack([[np.sqrt(0.5), -np.sqrt(0.5), 0.0], [np.sqrt(0.5), np.sqrt(0.5), 0.0], [0.0, 0.0, 1.0]], axis=1)
+FLANGE[:3, :3] = np.stack(
+    [[np.sqrt(0.5), -np.sqrt(0.5), 0.0], [np.sqrt(0.5), np.sqrt(0.5), 0.0], [0.0, 0.0, 1.0]], axis=1
+)
 FLANGE[:3, 3] = [0.0, 0.0, FLANGE_Z]
 #: The FR3 ``home`` keyframe of ``fr3_hand.xml``.
 FR3_HOME = "0 0 0 -1.57079 0 1.57079 -0.7853"

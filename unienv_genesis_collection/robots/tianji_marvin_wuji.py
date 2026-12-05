@@ -28,6 +28,12 @@ from unienv_genesis_collection.robots.arms.tianji_marvin import (
     default_sub_controllers,
 )
 
+__all__ = [
+    "TianjiMarvinWuji", "HAND_JOINT_NAMES", "FINGER_PAD_LINK_NAMES", "MAX_JOINT_POS_VEL", "MIN_JOINT_POS_DELTA_PER_STEP",
+    "LEFT_EE_LINK_NAME", "RIGHT_EE_LINK_NAME", "LEFT_ARM_JOINT_NAMES", "RIGHT_ARM_JOINT_NAMES", "LEFT_HAND_JOINT_NAMES",
+    "RIGHT_HAND_JOINT_NAMES", "LEFT_FINGER_PAD_LINK_NAMES", "RIGHT_FINGER_PAD_LINK_NAMES",
+]
+
 LEFT_EE_LINK_NAME, RIGHT_EE_LINK_NAME = WRIST_LINK["left"], WRIST_LINK["right"]
 LEFT_ARM_JOINT_NAMES, RIGHT_ARM_JOINT_NAMES = ARM_JOINT_NAMES["left"], ARM_JOINT_NAMES["right"]
 #: Each hand is its own entity: both sides' joints and pad links have the same names.

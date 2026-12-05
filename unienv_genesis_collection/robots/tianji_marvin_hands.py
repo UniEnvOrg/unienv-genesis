@@ -21,6 +21,8 @@ from unienv_genesis_collection.robots.arms.tianji_marvin import (
     hand_sub_controller,
 )
 
+__all__ = ["HANDS", "SIDES", "VARIANTS", "TianjiMarvinWithHand", "default_sub_controllers", "hand_sub_controller"]
+
 #: The hands other than the Tianji's own Wuji (``TianjiMarvinWuji``).
 HANDS = {h: v for h, v in _ALL_HANDS.items() if h != "wuji"}
 

@@ -28,7 +28,6 @@ Run from the repository root:  python scripts/build_eef_mjcf.py
 
 from __future__ import annotations
 
-import argparse
 import copy
 import os
 import pathlib

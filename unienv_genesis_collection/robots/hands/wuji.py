@@ -50,7 +50,3 @@ def part() -> RobotPart:
         joint_names=HAND_JOINT_NAMES,
         eef_frame=PartFrame(PALM_LINK_NAME),
     )
-
-
-#: The former name of :func:`part`.
-wuji_hand_part = part

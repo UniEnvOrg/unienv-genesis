@@ -25,7 +25,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import importlib
-import xml.etree.ElementTree as ET
 from typing import Any, Dict, Optional
 
 import torch
@@ -41,7 +40,7 @@ from unienv_genesis.nodes.entities.robot_assembly_node import (
 from unienv_genesis.nodes.entities.robot_node import RobotKeyframe
 from unienv_genesis_collection.asset_path import get_asset_path
 from unienv_genesis_collection.robots.grasp_utils import make_is_grasping
-from unienv_genesis_collection.robots.hands import check_side, mjcf_mount_pose
+from unienv_genesis_collection.robots.hands import check_side, eef_part, mjcf_mount_pose
 
 SIDES = {"left": "L", "right": "R"}
 ARM_JOINT_NAMES = {side: [f"Joint{i}_{L}" for i in range(1, 8)] for side, L in SIDES.items()}
@@ -176,19 +175,11 @@ def hand_part(hand: str, side: str, variant: Optional[str] = None) -> RobotPart:
     check_side(side)
     if variant is not None and variant not in VARIANTS.get(hand, ()):
         raise ValueError(f"hand {hand!r} has no variant {variant!r} (variants: {VARIANTS.get(hand, ())})")
-    path = get_asset_path("robots", "eef", f"tianji_{hand}{'_' + variant if variant else ''}_{side}.xml")
-    root = ET.parse(path).getroot()
-    joints = [j.get("name") for j in root.find("worldbody").iter("joint")]
-    key = root.find("keyframe")
-    home = ([float(v) for v in key.find("key").get("qpos").split()] if key is not None else [0.0] * len(joints))
-    mount_pos, mount_quat = mjcf_mount_pose(path)
-    return RobotPart(
-        description_file=path,
-        sub_controllers={f"{side}_hand": hand_sub_controller(hand)},
-        keyframe=RobotKeyframe(joint_position=torch.tensor(home), joint_names=joints),
-        frames={"eef": PartFrame("wuji_palm" if hand == "wuji" else "palm")},
-        mount_pos=mount_pos,
-        mount_quat=mount_quat,
+    return eef_part(
+        f"tianji_{hand}{'_' + variant if variant else ''}_{side}",
+        {f"{side}_hand": hand_sub_controller(hand)},
+        home="model",
+        eef_frame=PartFrame("wuji_palm" if hand == "wuji" else "palm"),
     )
 
 
@@ -252,21 +243,14 @@ class TianjiMarvin(RobotAssemblyNode):
                 (cfg,) = given.sub_controllers.values()
                 given = dataclasses.replace(given, sub_controllers={f"{side}_hand": cfg})
             hands[f"{side}_hand"] = given
-        parts = {"left_arm": arms["left_arm"], "left_hand": hands["left_hand"],
-                 "right_arm": arms["right_arm"], "right_hand": hands["right_hand"]}
-        configs: Dict[str, Dict[str, Any]] = {}
-        for part_name, part in parts.items():
-            for key, cfg in part.sub_controllers.items():
-                configs[key] = {**cfg, "part": part_name}
-        for side in SIDES:
+        for side in SIDES:  # each arm targets its hand's palm frame
             eef = hands[f"{side}_hand"].frames.get("eef")
             if eef is not None:
-                configs[f"{side}_arm"]["target_link"] = PartLink.of_frame(f"{side}_hand", eef)
-        for key, cfg in (sub_controllers or {}).items():
-            cfg = {**cfg, "part": cfg.get("part", key)}
-            if key.endswith("_arm") and "target_link" not in cfg and key in configs:
-                cfg["target_link"] = configs[key]["target_link"]  # the palm frame, unless given
-            configs[key] = cfg
+                arm = arms[f"{side}_arm"]
+                cfg = {**arm.sub_controllers[f"{side}_arm"], "target_link": PartLink.of_frame(f"{side}_hand", eef)}
+                arms[f"{side}_arm"] = dataclasses.replace(arm, sub_controllers={f"{side}_arm": cfg})
+        parts = {"left_arm": arms["left_arm"], "left_hand": hands["left_hand"],
+                 "right_arm": arms["right_arm"], "right_hand": hands["right_hand"]}
         super().__init__(
             world,
             parts=parts,
@@ -277,7 +261,7 @@ class TianjiMarvin(RobotAssemblyNode):
             name=name,
             pos=pos,
             quat=quat,
-            sub_controllers=configs,
+            sub_controllers=sub_controllers,
             control_timestep=control_timestep,
             update_timestep=update_timestep,
             **shared_controller_kwargs,

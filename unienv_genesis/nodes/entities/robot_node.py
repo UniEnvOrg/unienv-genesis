@@ -21,6 +21,7 @@ from .entity_controllers import CONTROL_MODE_MAP, CONTROL_MODE_T
 __all__ = [
     "RobotKeyframe",
     "RobotDescriptionNode",
+    "make_robot_morph",
 ]
 
 LOGGER = logging.getLogger(__name__)
@@ -41,6 +42,38 @@ class RobotKeyframe:
     joint_velocity: Optional[PyTorchArrayType] = None # Shape (n_dofs,) or (len(joint_names),)
     joint_names: Optional[Sequence[str]] = None # names for joint_position/joint_velocity
 
+def make_robot_morph(
+    description_file: Union[str, os.PathLike],
+    fixed: bool,
+    pos: Optional[tuple] = None,
+    quat: Optional[tuple] = None,
+    **kwargs,
+):
+    """A Genesis morph for a URDF / MJCF / USD robot description (``pos`` / ``quat``: its base pose, if given).
+
+    An MJCF file's own ``freejoint`` decides whether its base is fixed; ``fixed`` only warns when they disagree.
+    """
+    if pos is not None:
+        kwargs["pos"] = pos
+    if quat is not None:
+        kwargs["quat"] = quat
+    description_file = str(description_file)
+    description_base = os.path.basename(description_file)
+    if description_base.endswith('.urdf'):
+        return gs.morphs.URDF(file=description_file, fixed=fixed, **kwargs)
+    if description_base.endswith('.xml'):
+        with open(description_file, "r") as f:
+            has_freejoint = f.read().find("freejoint") != -1
+        if has_freejoint and fixed:
+            logging.warning("`fixed` is True, but the MJCF has `freejoint` attributes. By default Genesis will always follow the MJCF specification, which may cause unexpected behaviors")
+        elif not has_freejoint and not fixed:
+            logging.warning("`fixed` is False, but the MJCF does not have `freejoint` attributes. By default Genesis will always follow the MJCF specification, which may cause unexpected behaviors")
+        return gs.morphs.MJCF(file=description_file, **kwargs)
+    if description_base.endswith(('.usd', '.usda', '.usdc')):
+        return gs.morphs.USD(file=description_file, fixed=fixed, requires_jac_and_IK=True, **kwargs)
+    raise ValueError(f"Unsupported robot description file format: {description_file}")
+
+
 class RobotDescriptionNode(EntityNode[
     BaseEntity,
     ContextType,
@@ -60,33 +93,8 @@ class RobotDescriptionNode(EntityNode[
 
     def initialize_entity_from_description_file(self, description_file: Union[str, os.PathLike]) -> BaseEntity:
         """Load a Genesis Morph from a description file."""
-        # Build optional pos/quat kwargs for the morph
-        pose_kwargs: Dict[str, Any] = {}
-        if self.pos is not None:
-            pose_kwargs["pos"] = self.pos
-        if self.quat is not None:
-            pose_kwargs["quat"] = self.quat
-
-        description_base = os.path.basename(description_file)
-        if description_base.endswith('.urdf'):
-            morph = gs.morphs.URDF(file=description_file, fixed=self.fix_root, **pose_kwargs)
-        elif description_base.endswith('.xml'):
-            with open(description_file, "r") as f:
-                f_content = f.read()
-                has_frejoint = f_content.find("freejoint") != -1
-                if has_frejoint and self.fix_root:
-                    logging.warning("`self.fix_root` is set to True, but the MJCF has `freejoint` attributes. By default Genesis will always follow the MJCF specification, which may cause unexpected behaviors")
-                elif not has_frejoint and not self.fix_root:
-                    logging.warning("`self.fix_root` is set to False, but the MJCF does not have `freejoint` attributes. By default Genesis will always follow the MJCF specification, which may cause unexpected behaviors")
-
-            morph = gs.morphs.MJCF(file=description_file, **pose_kwargs)
-        elif description_base.endswith('.usd') or description_base.endswith('.usda') or description_base.endswith('.usdc'):
-            morph = gs.morphs.USD(file=description_file, fixed=self.fix_root, requires_jac_and_IK=True, **pose_kwargs)
-        else:
-            raise ValueError(f"Unsupported robot description file format: {description_file}")
-        entity = self.world.scene.add_entity(morph, name=self._name)
-
-        return entity
+        morph = make_robot_morph(description_file, fixed=self.fix_root, pos=self.pos, quat=self.quat)
+        return self.world.scene.add_entity(morph, name=self._name)
 
     @property
     def observation_space(self) -> Optional[Space[ObsType, PyTorchDeviceType, PyTorchDtypeType, PyTorchRNGType]]:

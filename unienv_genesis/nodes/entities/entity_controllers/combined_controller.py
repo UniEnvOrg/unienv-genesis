@@ -131,15 +131,17 @@ class CombinedController(EntityController[gs_entities.RigidEntity, dict, dict]):
         i.e. a sub-controller is not a :class:`DiscreteEntityController` or
         its ``max_joint_pos_vel`` property is ``None``.
         """
+        return self._scatter_max_joint_pos_vel(self._sub_controllers.values(), self.entity.n_dofs)
+
+    def _scatter_max_joint_pos_vel(self, controllers, n_dofs: int) -> Optional[torch.Tensor]:
+        """``controllers``' rate limits scattered over an entity's ``n_dofs`` DOFs (``inf`` where none limits a DOF),
+        ``([batch_size], n_dofs)``; ``None`` when one is not a :class:`DiscreteEntityController` or has no limit."""
         from .base import DiscreteEntityController
-        n_dofs = self.entity.n_dofs
         device = self.world.device
         batch_size = self.world.batch_size
         batched = batch_size is not None and batch_size > 0
-
         full_limit = torch.full(get_batch_aware_shape(batch_size, n_dofs), float('inf'), device=device)
-
-        for ctrl in self._sub_controllers.values():
+        for ctrl in controllers:
             if not isinstance(ctrl, DiscreteEntityController):
                 return None
             v = ctrl.max_joint_pos_vel
