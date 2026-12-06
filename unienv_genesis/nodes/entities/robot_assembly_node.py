@@ -114,6 +114,18 @@ class PartMount:
     parent_frame: str = "flange"
 
 
+def _check_genesis_collision_masks() -> None:
+    """Refuse Genesis < 1.4.6, whose MJCF loader re-encodes each file's ``<exclude>`` pairs into contype / conaffinity
+    bits from a solver that returns a different solution from build to build: made global across the parts, those
+    bits would decide arm-hand and hand-hand collisions at random. From 1.4.6 the exclusions are kept as link pairs
+    and the bits are the file's own."""
+    from importlib.metadata import version
+
+    v = version("genesis-world")
+    if tuple(int(x) for x in v.split(".")[:3] if x.isdigit()) < (1, 4, 6):
+        raise RuntimeError(f"RobotAssemblyNode needs genesis-world >= 1.4.6 for consistent collision masks, found {v}.")
+
+
 def _compose(pos_a, quat_a, pos_b, quat_b) -> Tuple[torch.Tensor, torch.Tensor]:
     """``T_a * T_b``."""
     return pos_a + quaternion_apply(quat_a, pos_b), quaternion_multiply(quat_a, quat_b)
@@ -330,6 +342,7 @@ class RobotAssemblyNode(RobotDescriptionNode):
                     )
             self.part_entities[part_name] = entity
         if len(self.part_entities) > 1:
+            _check_genesis_collision_masks()
             # Genesis applies the contype / conaffinity bitmasks of an MJCF / USD entity to its own geom pairs only, so
             # the masks that keep a merged model's hand off its arm (e.g. the Wuji fingers' contype 2 against the FR3's
             # 1) would not act between two parts. Global masks act between the parts as within one entity; against

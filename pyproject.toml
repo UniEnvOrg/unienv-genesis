@@ -7,7 +7,8 @@ license = "Apache-2.0"
 requires-python = ">= 3.10"
 dependencies = [
     "unienv>=0.0.1b16",
-    "genesis-world>=1.4",
+    # 1.4.6: MJCF <exclude> pairs kept as link pairs (RobotAssemblyNode relies on the files' own collision masks).
+    "genesis-world>=1.4.6",
     "torch",
     "PyYAML",
     "huggingface_hub>=0.23",
