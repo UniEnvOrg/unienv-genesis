@@ -11,6 +11,10 @@ Hands (:data:`HANDS`) are mounted inline on ``Link7`` as the Tianji carries its 
 each cut from the merged Tianji model ``tianji_marvin_<hand>`` (``scripts/build_eef_mjcf.py``); ``"wuji"`` is the
 Tianji's own Wuji hand. Each hand is an entity of its own, so its joint and link names have no side prefix.
 
+A stand can go under the base (``stand=True``, :func:`stand_part`): an illustrative mobile pedestal down to the floor
+0.870 m below the base (``tianji_marvin_stand/``, ``scripts/blender/make_tianji_stand.py``), not a model of a real stand.
+It is a part fixed on the base, so it collides with the arms, the hands and the scene, but not with the base.
+
 Default sub-controllers:
   - ``"left_arm"`` / ``"right_arm"``: ``eef_pose`` (IK) on the hand's palm frame (``palm``; the Wuji's
     ``wuji_palm``), with the arm gains and the joint-position rate cap below.
@@ -116,13 +120,15 @@ def arm_sub_controller(side: str, target_link: Any = None) -> Dict[str, Any]:
 
 def arm_parts() -> Dict[str, RobotPart]:
     """``{"left_arm": base + left arm, "right_arm": the right arm}``, each with its ``eef_pose`` sub-controller (no
-    target yet), its home and a ``"wrist"`` frame (``Link7``); the right arm's mount pose is its pose on the base (it
-    stands on its own there, see the module docstring)."""
+    target yet), its home and a ``"wrist"`` frame (``Link7``), the left one also a ``"base"`` frame (the base, which
+    the stand is mounted on); the right arm's mount pose is its pose on the base (it stands on its own there, see the
+    module docstring)."""
     right_file = _model("tianji_marvin_right_arm.xml")
     mount_pos, mount_quat = mjcf_mount_pose(right_file)
     parts = {}
     for side, file, frames, mount in (
-        ("left", _model("tianji_marvin_base_left_arm.xml"), {"wrist": PartFrame(WRIST_LINK["left"])}, (None, None)),
+        ("left", _model("tianji_marvin_base_left_arm.xml"),
+         {"wrist": PartFrame(WRIST_LINK["left"]), "base": PartFrame("base")}, (None, None)),
         ("right", right_file, {"wrist": PartFrame(WRIST_LINK["right"])}, (mount_pos, mount_quat)),
     ):
         parts[f"{side}_arm"] = RobotPart(
@@ -185,11 +191,20 @@ def default_sub_controllers(hand: str = "wuji") -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def stand_part() -> RobotPart:
+    """The stand under the Tianji's base (``tianji_marvin_stand/tianji_stand.xml``): one jointless body in the base
+    frame, to mount on the left arm part's ``"base"`` frame. Its collision shapes are boxes and convex hulls; no
+    controllers, no keyframe."""
+    path = get_asset_path("robots", "tianji_marvin_stand") / "tianji_stand.xml"  # the folder: meshes and textures
+    mount_pos, mount_quat = mjcf_mount_pose(path)
+    return RobotPart(description_file=str(path), sub_controllers={}, mount_pos=mount_pos, mount_quat=mount_quat)
+
+
 class TianjiMarvin(RobotAssemblyNode):
     """The Tianji Marvin dual-arm robot with a hand on each wrist (see the module docstring).
 
     Parts (and entities): ``"left_arm"`` (the base and the left arm; entity ``name``), ``"left_hand"``,
-    ``"right_arm"``, ``"right_hand"`` (entities ``f"{name}_{part}"``).
+    ``"right_arm"``, ``"right_hand"`` (entities ``f"{name}_{part}"``), and with ``stand=True`` ``"stand"``.
 
     Args:
         world: GenesisWorld instance
@@ -198,6 +213,8 @@ class TianjiMarvin(RobotAssemblyNode):
         pos, quat: Base pose
         left, right: Hand parts replacing ``hand`` on that wrist (e.g. ``hand_part("sharpa", "left", "hifi")``)
         variant: A model variant of ``hand`` (:data:`VARIANTS`)
+        stand: Put the stand under the base (:func:`stand_part`; off by default): it collides with the arms, the hands
+            and the scene. The floor is 0.870 m below the base.
         sub_controllers: ``{name: config}`` overriding default sub-controllers (``"left_arm"``, ``"right_arm"``,
             ``"left_hand"``, ``"right_hand"``) by name; each drives the part of the same name, and an arm's
             ``target_link`` defaults to its hand's palm frame (``target_link=None``: none).
@@ -215,6 +232,7 @@ class TianjiMarvin(RobotAssemblyNode):
         left: Optional[RobotPart] = None,
         right: Optional[RobotPart] = None,
         variant: Optional[str] = None,
+        stand: bool = False,
         sub_controllers: Optional[Dict[str, Dict[str, Any]]] = None,
         control_timestep: Optional[float] = None,
         update_timestep: Optional[float] = None,
@@ -241,15 +259,19 @@ class TianjiMarvin(RobotAssemblyNode):
                 arm = arms[f"{side}_arm"]
                 cfg = {**arm.sub_controllers[f"{side}_arm"], "target_link": PartLink.of_frame(f"{side}_hand", eef)}
                 arms[f"{side}_arm"] = dataclasses.replace(arm, sub_controllers={f"{side}_arm": cfg})
-        parts = {"left_arm": arms["left_arm"], "left_hand": hands["left_hand"],
-                 "right_arm": arms["right_arm"], "right_hand": hands["right_hand"]}
+        parts = {"left_arm": arms["left_arm"], "left_hand": hands["left_hand"]}
+        mounts = [PartMount(child="left_hand", parent="left_arm", parent_frame="wrist"),
+                  PartMount(child="right_hand", parent="right_arm", parent_frame="wrist")]
+        if stand:
+            # In the base's tree, before the right arm: Genesis attaches a part only where no other tree with DOFs
+            # comes between the parent's root and it.
+            parts["stand"] = stand_part()
+            mounts.append(PartMount(child="stand", parent="left_arm", parent_frame="base"))
+        parts.update(right_arm=arms["right_arm"], right_hand=hands["right_hand"])
         super().__init__(
             world,
             parts=parts,
-            mounts=[
-                PartMount(child="left_hand", parent="left_arm", parent_frame="wrist"),
-                PartMount(child="right_hand", parent="right_arm", parent_frame="wrist"),
-            ],
+            mounts=mounts,
             name=name,
             pos=pos,
             quat=quat,
