@@ -15,6 +15,10 @@ from unienv_genesis_collection.robots.hands import eef_part
 
 #: The Robotiq base, at the FR3 flange origin and turned 90 degrees about its z axis: the arm's EEF is the flange
 #: (same origin and tool z axis).
+#: WARNING: this rotation is wrong. On the real DROID robot the gripper is turned +135 degrees about the flange z axis
+#: (finger opening axis along fr3_link7 +/-Y), not +90; this model's fingers are 45 degrees off DROID. Left unchanged
+#: on purpose for legacy reproducibility; the wrist camera pose is relative to the gripper and stays valid. The
+#: corrected mount is in unienv-sim's robots/assembled/fr3__robotiq_2f85 (0.2.0+).
 EE_LINK_NAME = "g_base"
 #: The gripper tip (between the fingertips, centred in the open direction) in the EEF (``g_base``) frame: 0.159 m along
 #: the approach axis (Robotiq base to fingertip, mujoco_menagerie CAD). Grasp candidates place this point (see
