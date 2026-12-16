@@ -1,9 +1,9 @@
-"""Build the Tianji stand: an illustrative mobile pedestal under the Tianji Marvin's base, for renders and simulation.
+"""Build the Tianji stand: an approximate mobile pedestal under the Tianji Marvin's base, for renders and simulation.
 
 Run headless with Blender (tested with 5.3), or with Blender as a Python module (``bpy``)::
 
     blender -b --factory-startup --python scripts/blender/make_tianji_stand.py [-- --detail figure]
-    python scripts/blender/make_tianji_stand.py [--detail figure]
+    python scripts/blender/make_tianji_stand.py [--detail figure] [--height METRES]
 
 Then upload it with the other collection assets (needs write access to the org)::
 
@@ -12,10 +12,10 @@ Then upload it with the other collection assets (needs write access to the org):
 
 :func:`unienv_genesis_collection.robots.arms.tianji_marvin.stand_part` mounts it (``TianjiMarvin(..., stand=True)``).
 
-The stand is not a model of a real stand: a plausible one, first made for the UCMA paper's figures. A deck plate the
+The height comes from a lab measurement; the rest is approximate, first made for the UCMA paper. A deck plate the
 base flange sits on (0.5 mm below the flange face), a canvas apron over a steel pedestal core, and a chassis on four
-casters, the floor 0.870 m below the base. Everything is in the robot's base frame (metres, +X toward the table, +Z up),
-and it keeps clear of the arms: above z = -0.20 m it stays within |x| <= 0.15 m and |y| <= 0.20 m.
+casters, the floor ``--height`` metres below the base. Everything is in the robot's base frame (metres, +X toward
+the table, +Z up), and it keeps clear of the arms: above z = -0.20 m it stays within |x| <= 0.15 m and |y| <= 0.20 m.
 
 Writes ``unienv_genesis_collection/assets/robots/tianji_marvin_stand/``:
 
@@ -50,13 +50,16 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "unienv_genesis_collection" / "assets" / "robots" / "tianji_marvin_stand"
 
-FLOOR, MOUNT = -0.870, -0.0005  # 0.5 mm below the robot's annular flange face
+LAB_HEIGHT = 1.240  # metres, floor to mounting plane (2026-12-16)
+FLOOR = -LAB_HEIGHT
+MOUNT = -0.0005  # 0.5 mm below the robot's annular flange face
 
 DECK_THICKNESS = 0.026
 
 DECK_BOTTOM = MOUNT - DECK_THICKNESS
 
-SKIRT_TOP, SKIRT_HEM = DECK_BOTTOM + 0.002, -0.696
+SKIRT_TOP = DECK_BOTTOM + 0.002
+HEM_CLEARANCE = 0.174
 
 CLEARANCE_Z, CLEARANCE_XY = -0.20, (0.15, 0.20)
 
@@ -161,7 +164,7 @@ def textures(out):
     height = 0.000083 * height + 0.000008 * np.tanh(fibre) + 0.00011 * stitching
     # PNG rows run down; tangent-space +Y runs up in OpenGL, so flip the row derivative.
     dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * (w / (2 * 1.68))
-    dy = -(np.roll(height, -1, 0) - np.roll(height, 1, 0)) * (h / (2 * (SKIRT_TOP - SKIRT_HEM)))
+    dy = -(np.roll(height, -1, 0) - np.roll(height, 1, 0)) * (h / (2 * (SKIRT_TOP - (FLOOR + HEM_CLEARANCE))))
     normal = np.stack((-dx, -dy, np.ones_like(dx)), axis=-1)
     png(out / MAPS["canvas"]["normal_texture"], 0.5 + 0.5 * normal / np.linalg.norm(normal, axis=-1, keepdims=True))
     ao = 0.945 + 0.045 * np.clip(0.5 + height / 0.00018, 0, 1)
@@ -349,8 +352,11 @@ def rounded_section(xf, xb, hy, r, u):
 def skirt_point(u, t):
     # Stay narrow through the swept-arm volume, then let the lower skirt spread
     # over the rear-biased chassis. Smoothstep has no kink at the clearance line.
-    z_line = SKIRT_TOP + (SKIRT_HEM - SKIRT_TOP) * t
-    spread = max(0.0, min(1.0, (-0.215 - z_line) / 0.460))
+    # Keep the flare at the same fractions of the apron as in the original
+    # 671.5 mm drop. Only its vertical extent changes with pedestal height.
+    hem = FLOOR + HEM_CLEARANCE
+    z_line = SKIRT_TOP + (hem - SKIRT_TOP) * t
+    spread = max(0.0, min(1.0, (0.6715 * t - 0.1905) / 0.460))
     spread = spread * spread * (3 - 2 * spread)
     x, y, nx, ny = rounded_section(0.132 + 0.032 * spread, -0.132 - 0.183 * spread,
                                     0.181 + 0.094 * spread, 0.023 + 0.030 * spread, u)
@@ -423,13 +429,13 @@ def apron(mat):
 
 def fork_cheek(at, yaw, side, mat):
     """A pressed-steel cheek with a broad crown and a radiused axle end."""
-    outline = [(-0.037, -0.766), (0.021, -0.766), (0.022, -0.776), (0.009, -0.786),
-               (-0.009, -0.806), (-0.014, -0.826), (-0.019, -0.836), (-0.027, -0.840),
-               (-0.035, -0.838), (-0.042, -0.831), (-0.045, -0.819), (-0.044, -0.803),
-               (-0.039, -0.783)]
+    outline = [(-0.037, 0.104), (0.021, 0.104), (0.022, 0.094), (0.009, 0.084),
+               (-0.009, 0.064), (-0.014, 0.044), (-0.019, 0.034), (-0.027, 0.030),
+               (-0.035, 0.032), (-0.042, 0.039), (-0.045, 0.051), (-0.044, 0.067),
+               (-0.039, 0.087)]
     outline.reverse()  # counterclockwise in the XZ plane
     ca, sa = cos(yaw), sin(yaw)
-    verts = [(at[0] + ca * x - sa * y, at[1] + sa * x + ca * y, z)
+    verts = [(at[0] + ca * x - sa * y, at[1] + sa * x + ca * y, FLOOR + z)
              for y in (side * 0.0225 - 0.0019, side * 0.0225 + 0.0019) for x, z in outline]
     n = len(outline)
     faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
@@ -447,14 +453,14 @@ def caster(x, y, yaw, brake, mats):
     def block(name, xx, yy, z, size, mat, r=0.0015):
         return box(name, local(xx, yy, z), size, mat, r, yaw)
 
-    box("Caster mounting plate", (x, y, -0.746), (0.076, 0.061, 0.006), zinc, 0.002)
+    box("Caster mounting plate", (x, y, FLOOR + 0.124), (0.076, 0.061, 0.006), zinc, 0.002)
     for xx in (x - 0.028, x + 0.028):
         for yy in (y - 0.022, y + 0.022):
-            socket((xx, yy, -0.749), 0.0033, 0.0029, mats, rotation=Quaternion((1, 0, 0), pi), washer=False)
-    turned("Swivel bearing race", (x, y, -0.769), [(0.022, 0), (0.026, 0.002), (0.027, 0.004),
+            socket((xx, yy, FLOOR + 0.121), 0.0033, 0.0029, mats, rotation=Quaternion((1, 0, 0), pi), washer=False)
+    turned("Swivel bearing race", (x, y, FLOOR + 0.101), [(0.022, 0), (0.026, 0.002), (0.027, 0.004),
            (0.027, 0.008), (0.026, 0.009), (0.026, 0.010), (0.027, 0.011), (0.027, 0.014),
            (0.025, 0.016), (0.023, 0.020)], zinc)
-    block("Fork crown", -0.007, 0, -0.770, (0.057, 0.0488, 0.0065), zinc, 0.0028)
+    block("Fork crown", -0.007, 0, FLOOR + 0.100, (0.057, 0.0488, 0.0065), zinc, 0.0028)
     for side in (-1, 1):
         fork_cheek((x, y), yaw, side, zinc)
     # Wheel axle is local Y. The cardinal vertices of the tread meet FLOOR exactly.
@@ -475,10 +481,10 @@ def caster(x, y, yaw, brake, mats):
         at = local(-0.029, side * 0.02425, axle[2])
         socket(at, 0.0068, 0.0034, mats, rotation=spin)
     if brake:
-        block("Brake cam", -0.020, 0, -0.776, (0.039, 0.038, 0.010), polymer)
-        block("Toe brake", -0.050, 0, -0.773, (0.038, 0.035, 0.008), polymer, 0.0027)
+        block("Brake cam", -0.020, 0, FLOOR + 0.094, (0.039, 0.038, 0.010), polymer)
+        block("Toe brake", -0.050, 0, FLOOR + 0.097, (0.038, 0.035, 0.008), polymer, 0.0027)
         for j in range(5):
-            block("Pedal grip", -0.037 - j * 0.0055, 0, -0.7688, (0.0017, 0.028, 0.0012), polymer, 0.00055)
+            block("Pedal grip", -0.037 - j * 0.0055, 0, FLOOR + 0.1012, (0.0017, 0.028, 0.0012), polymer, 0.00055)
 
 
 def cut_pocket(deck, tool):
@@ -523,21 +529,22 @@ def build_stand(m):
     # Hidden load path: a narrow steel core, lower gusset housing and ballast.
     # The canvas is captured just under the deck and is not load bearing.
     box("Apron clamping rail", (0, 0, DECK_BOTTOM - 0.0025), (0.267, 0.367, 0.011), coat, 0.003)
-    core_bottom, core_top = -0.687, DECK_BOTTOM + 0.004
+    core_bottom, core_top = FLOOR + 0.183, DECK_BOTTOM + 0.004
     box("Welded pedestal core", (0, 0, (core_bottom + core_top) / 2),
         (0.191, 0.235, core_top - core_bottom), coat, 0.005)
-    box("Lower reinforcement housing", (-0.053, 0, -0.567), (0.263, 0.316, 0.235), coat, 0.005)
-    box("Ballast and reinforcement", (-0.118, 0, -0.704), (0.385, 0.405, 0.047), coat, 0.0045)
-    collide_box("ballast", (-0.118, 0, -0.704), (0.385, 0.405, 0.047))
+    box("Lower reinforcement housing", (-0.053, 0, FLOOR + 0.303), (0.263, 0.316, 0.235), coat, 0.005)
+    ballast_z, chassis_z = FLOOR + 0.166, FLOOR + 0.146
+    box("Ballast and reinforcement", (-0.118, 0, ballast_z), (0.385, 0.405, 0.047), coat, 0.0045)
+    collide_box("ballast", (-0.118, 0, ballast_z), (0.385, 0.405, 0.047))
     for k, y in enumerate((-0.253, 0.253)):
-        box("Longitudinal chassis rail", (-0.094, y, -0.724), (0.560, 0.072, 0.044), coat, 0.004)
-        collide_box(f"chassis_rail_{k}", (-0.094, y, -0.724), (0.560, 0.072, 0.044))
+        box("Longitudinal chassis rail", (-0.094, y, chassis_z), (0.560, 0.072, 0.044), coat, 0.004)
+        collide_box(f"chassis_rail_{k}", (-0.094, y, chassis_z), (0.560, 0.072, 0.044))
     for k, x in enumerate((-0.267, 0.106)):
-        box("Welded chassis crossmember", (x, 0, -0.724), (0.065, 0.445, 0.044), coat, 0.004)
-        collide_box(f"chassis_crossmember_{k}", (x, 0, -0.724), (0.065, 0.445, 0.044))
+        box("Welded chassis crossmember", (x, 0, chassis_z), (0.065, 0.445, 0.044), coat, 0.004)
+        collide_box(f"chassis_crossmember_{k}", (x, 0, chassis_z), (0.065, 0.445, 0.044))
     for x in (-0.287, 0.057):
         for y in (-0.172, 0.172):
-            socket((x, y, -0.681), 0.0057, 0.0045, m)
+            socket((x, y, FLOOR + 0.189), 0.0057, 0.0045, m)
     for x, y, angle, brake in ((0.108, -0.253, 2.94, True), (0.108, 0.253, 3.49, True),
                                (-0.292, -0.253, -0.56, False), (-0.292, 0.253, 0.65, False)):
         before = set(bpy.data.objects)
@@ -681,8 +688,8 @@ def write_mjcf(out):
             geoms.append(f'      <geom name="{name}" class="stand_collision" type="mesh" mesh="collision_{name}"/>')
     xml = "\n".join([
         '<mujoco model="tianji_stand">',
-        "  <!-- Built by scripts/blender/make_tianji_stand.py (unienv-genesis): an illustrative mobile pedestal under the",
-        "       Tianji Marvin's base, not a model of a real stand. Its frame is the robot's base frame; the floor is at",
+        "  <!-- Built by scripts/blender/make_tianji_stand.py (unienv-genesis): an approximate mobile pedestal under the",
+        "       Tianji Marvin's base. Its frame is the robot's base frame; the floor is at",
         f"       z = {FLOOR:g} m. -->",
         '  <compiler angle="radian"/>',
         "  <default>",
@@ -712,13 +719,6 @@ def write_mjcf(out):
     (out / "tianji_stand.xml").write_text(xml, encoding="utf-8")
 
 
-SOURCE = """The Tianji stand: an illustrative mobile pedestal for the Tianji Marvin, not a model of a real stand. Built
-procedurally, textures included, by scripts/blender/make_tianji_stand.py in unienv-genesis (first made for the UCMA
-paper's figures). No third-party assets. Frame: the Tianji's base frame (metres, +X toward the table, +Z up); the
-floor is at z = -0.870 m.
-"""
-
-
 def build(out):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = "METRIC"
@@ -730,17 +730,29 @@ def build(out):
     export_parts(mats, out)
     export_collision(out)
     write_mjcf(out)
-    (out / "SOURCE.txt").write_text(SOURCE, encoding="utf-8")
+    source = f"""The Tianji stand: an approximate mobile pedestal for the Tianji Marvin. Built procedurally, textures included,
+by scripts/blender/make_tianji_stand.py in unienv-genesis (first made for the UCMA paper's figures). No third-party assets.
+Frame: origin on the mounting plane for the metal base mount, metres, +X toward the table, +Z up. Floor at z = {FLOOR:.3f} m.
+The user's lab measurement on 2026-12-16 was {LAB_HEIGHT:.3f} m from floor to mounting plane. Other dimensions are estimates.
+The core and canvas apron span the deck and chassis. Apron collision bands follow the canvas; ballast, chassis boxes
+and caster hulls are positioned relative to the floor. The deck and its collision box stay fixed.
+"""
+    (out / "SOURCE.txt").write_text(source, encoding="utf-8")
 
 
 def main():
-    global DETAIL
+    global DETAIL, FLOOR
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--height", type=float, default=LAB_HEIGHT,
+                        help="floor to mounting plane in metres (default: %(default)s)")
     parser.add_argument("--detail", choices=tuple(APRON_RESOLUTION), default="standard",
                         help="the apron's mesh resolution (figure: as in the paper's figures, 4x the triangles)")
     parser.add_argument("--out", type=Path, default=OUT, help="output directory (default: the collection's assets)")
     args = parser.parse_args(argv)
+    if not np.isfinite(args.height) or args.height <= 0:
+        parser.error("--height must be a positive, finite distance in metres")
+    FLOOR = -args.height
     DETAIL = args.detail
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".tianji_stand-", dir=args.out.parent) as work:
